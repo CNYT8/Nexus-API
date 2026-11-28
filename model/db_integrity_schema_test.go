@@ -113,6 +113,39 @@ func TestIntegritySchemaDefaultComparisonPreservesLiterals(t *testing.T) {
 	}
 }
 
+func TestIntegritySubscriptionPlanPriceDefaultCompatibility(t *testing.T) {
+	stmt := &gorm.Statement{DB: compatibilityTestDB(t)}
+	require.NoError(t, stmt.Parse(&SubscriptionPlan{}))
+	price := stmt.Schema.FieldsByDBName["price_amount"]
+	require.NotNil(t, price)
+	for _, test := range []struct {
+		name, dialect, table, column, want, actual, status string
+		present                                            bool
+	}{
+		{"historical SQLite", "sqlite", "subscription_plans", "price_amount", "0", "", "warning", false},
+		{"other table", "sqlite", "other_table", "price_amount", "0", "", "error", false},
+		{"other column", "sqlite", "subscription_plans", "total_amount", "0", "", "error", false},
+		{"PostgreSQL", "postgres", "subscription_plans", "price_amount", "0", "", "error", false},
+		{"MySQL", "mysql", "subscription_plans", "price_amount", "0", "", "error", false},
+		{"model changed", "sqlite", "subscription_plans", "price_amount", "1", "", "error", false},
+		{"nonzero default", "sqlite", "subscription_plans", "price_amount", "0", "1", "error", true},
+		{"explicit null", "sqlite", "subscription_plans", "price_amount", "0", "NULL", "unsupported", true},
+		{"expression", "sqlite", "subscription_plans", "price_amount", "0", "(1-1)", "unsupported", true},
+		{"matching zero", "sqlite", "subscription_plans", "price_amount", "0", "0", "passed", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			field := *price
+			field.DBName, field.DefaultValue = test.column, test.want
+			column := integrityColumn{Type: "decimal(10,6)", Default: sql.NullString{String: test.actual, Valid: test.present}}
+			var checks []DatabaseIntegrityCheck
+			integrityInspectColumnAttributes(test.dialect, test.table, &field, column.Type, column, func(check DatabaseIntegrityCheck) {
+				checks = append(checks, check)
+			})
+			require.Equal(t, test.status, integritySchemaTestFind(t, checks, "column_default", test.column).Status)
+		})
+	}
+}
+
 func TestIntegritySchemaIndexUniqueMustMatchExactly(t *testing.T) {
 	want := migrationIndex{Name: "idx_plain", Columns: []string{"code"}}
 	actual := migrationIndex{Name: want.Name, Columns: want.Columns, Unique: true, Valid: true}

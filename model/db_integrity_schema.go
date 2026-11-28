@@ -342,7 +342,7 @@ func integrityInspectColumnAttributes(dialect, table string, field *schema.Field
 	}
 	_, explicitDefault := field.TagSettings["DEFAULT"]
 	if explicitDefault && field.DefaultValue != "(-)" {
-		status := integrityDefaultStatus(dialect, field, column.Default)
+		status := integrityColumnDefaultStatus(dialect, table, field, column)
 		output("column_default", status, "model default (redacted)", fmt.Sprintf("present=%t", column.Default.Valid), "字段默认值（内容不输出）")
 	} else if column.Default.Valid && !field.AutoIncrement && !field.PrimaryKey {
 		output("column_default", "warning", "no explicit model default", "present (redacted)", "历史默认值")
@@ -1066,6 +1066,17 @@ func integrityDecimalStatus(wp, ws, ap, as int64) string {
 		return "warning"
 	}
 	return "passed"
+}
+
+func integrityColumnDefaultStatus(dialect, table string, field *schema.Field, column integrityColumn) string {
+	// SQLite deployments created before the price_amount default was added may
+	// legitimately retain the old NOT NULL column definition. The application
+	// supplies the full SubscriptionPlan on create, so preserve that schema and
+	// report the narrow historical difference instead of claiming it is fatal.
+	if dialect == "sqlite" && table == "subscription_plans" && field.DBName == "price_amount" && strings.TrimSpace(field.DefaultValue) == "0" && !column.Default.Valid {
+		return "warning"
+	}
+	return integrityDefaultStatus(dialect, field, column.Default)
 }
 
 func integrityDefaultStatus(dialect string, field *schema.Field, actual sql.NullString) string {

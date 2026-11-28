@@ -367,7 +367,7 @@ func ensureSubscriptionPlanTableSQLite() error {
 ` + "`id`" + ` integer,
 ` + "`title`" + ` varchar(128) NOT NULL,
 ` + "`subtitle`" + ` varchar(255) DEFAULT '',
-` + "`price_amount`" + ` decimal(10,6) NOT NULL,
+` + "`price_amount`" + ` decimal(10,6) NOT NULL DEFAULT 0,
 ` + "`currency`" + ` varchar(8) NOT NULL DEFAULT 'USD',
 ` + "`duration_unit`" + ` varchar(16) NOT NULL DEFAULT 'month',
 ` + "`duration_value`" + ` integer NOT NULL DEFAULT 1,
@@ -401,10 +401,21 @@ PRIMARY KEY (` + "`id`" + `)
 	for _, c := range cols {
 		existing[c.Name] = struct{}{}
 	}
+	// A missing price on an existing plan cannot safely be inferred as zero.
+	// Check before adding any columns so an unknown layout stays unchanged.
+	if _, ok := existing["price_amount"]; !ok {
+		var rows []int
+		if err := DB.Table(tableName).Select("1").Limit(1).Scan(&rows).Error; err != nil {
+			return err
+		}
+		if len(rows) != 0 {
+			return fmt.Errorf("table %s requires an explicit price backfill before adding price_amount", tableName)
+		}
+	}
 	required := []sqliteColumnDef{
 		{Name: "title", DDL: "`title` varchar(128) NOT NULL"},
 		{Name: "subtitle", DDL: "`subtitle` varchar(255) DEFAULT ''"},
-		{Name: "price_amount", DDL: "`price_amount` decimal(10,6) NOT NULL"},
+		{Name: "price_amount", DDL: "`price_amount` decimal(10,6) NOT NULL DEFAULT 0"},
 		{Name: "currency", DDL: "`currency` varchar(8) NOT NULL DEFAULT 'USD'"},
 		{Name: "duration_unit", DDL: "`duration_unit` varchar(16) NOT NULL DEFAULT 'month'"},
 		{Name: "duration_value", DDL: "`duration_value` integer NOT NULL DEFAULT 1"},
