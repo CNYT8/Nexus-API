@@ -1,6 +1,7 @@
 package model
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -128,9 +129,42 @@ func TestSubscriptionSQLiteMissingPriceRequiresEmptyTable(t *testing.T) {
 				require.NoError(t, err)
 				price := columns["price_amount"]
 				require.False(t, price.Nullable)
-				require.True(t, price.Default.Valid)
-				require.Equal(t, "0", price.Default.String)
+				require.False(t, price.Default.Valid, "ADD must not permit a zero-price backfill after a concurrent insert")
 			}
 		})
 	}
+}
+
+func TestSubscriptionSQLiteMissingPriceRejectsInsertAfterPreflight(t *testing.T) {
+	db := compatibilityTestDB(t)
+	previousDB, previousSQLite := DB, common.UsingSQLite
+	DB, common.UsingSQLite = db, true
+	t.Cleanup(func() { DB, common.UsingSQLite = previousDB, previousSQLite })
+	require.NoError(t, db.Exec("CREATE TABLE subscription_plans (id integer PRIMARY KEY, title varchar(128) NOT NULL)").Error)
+
+	// Reproduce the ordering of another writer inserting after the empty-table
+	// check and before ADD. No timing or parallel goroutine is needed.
+	injected := false
+	var insertErr error
+	const callback = "test:insert_plan_before_price_add"
+	require.NoError(t, db.Callback().Raw().Before("gorm:raw").Register(callback, func(tx *gorm.DB) {
+		if injected || !strings.HasPrefix(tx.Statement.SQL.String(), "ALTER TABLE `subscription_plans` ADD COLUMN `price_amount` ") {
+			return
+		}
+		injected = true
+		insertErr = db.Exec("INSERT INTO subscription_plans (id, title) VALUES (1, 'concurrent-unknown-price')").Error
+		if insertErr != nil {
+			tx.AddError(insertErr)
+		}
+	}))
+	t.Cleanup(func() { _ = db.Callback().Raw().Remove(callback) })
+
+	err := ensureSubscriptionPlanTableSQLite()
+	require.True(t, injected)
+	require.NoError(t, insertErr)
+	require.Error(t, err, "SQLite must reject ADD instead of setting the concurrent plan price to zero")
+	require.False(t, db.Migrator().HasColumn(&SubscriptionPlan{}, "price_amount"))
+	var title string
+	require.NoError(t, db.Raw("SELECT title FROM subscription_plans WHERE id = 1").Scan(&title).Error)
+	require.Equal(t, "concurrent-unknown-price", title)
 }
