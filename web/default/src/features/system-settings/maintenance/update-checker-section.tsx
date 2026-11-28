@@ -46,6 +46,7 @@ import { Markdown } from '@/components/ui/markdown'
 import { checkDatabaseIntegrity, initializeWalletLedger } from '../api'
 import { SettingsSection } from '../components/settings-section'
 import type { DatabaseIntegrityReport } from '../types'
+import { DatabaseIntegrityReportDialog } from './database-integrity-report-dialog'
 
 type UpdateCheckerSectionProps = {
   currentVersion?: string | null
@@ -108,23 +109,26 @@ export function UpdateCheckerSection({
     try {
       const res = await checkDatabaseIntegrity()
       if (!res?.success || !res.data) {
-        toast.error(res?.message || t('数据库完整性检查失败，请稍后重试'))
+        toast.error(
+          res?.code === 'db_integrity_busy'
+            ? t('已有完整性检查正在运行，请稍后重试')
+            : res?.message || t('数据库完整性检查失败，请稍后重试')
+        )
         return
       }
-      const warningCount = Array.isArray(res.data.warnings)
-        ? res.data.warnings.length
-        : 0
-      if (res.data.healthy) {
-        toast.success(
-          `${t('数据库完整性正常')}（${res.data.main_dialect || 'SQL'}：${res.data.checked_tables || 0}/${res.data.total_tables || 0}）${warningCount > 0 ? `，${warningCount} 条版本兼容提示` : ''}`
-        )
-      }
-      if (!res.data.healthy || warningCount > 0) {
-        setDbReport(res.data)
-        setDbDialogOpen(true)
-      }
-    } catch {
-      toast.error(t('数据库完整性检查失败，请稍后重试'))
+      setDbReport(res.data)
+      setDbDialogOpen(true)
+    } catch (error) {
+      const response = (
+        error as {
+          response?: { status?: number; data?: { code?: string } }
+        }
+      )?.response
+      toast.error(
+        response?.data?.code === 'db_integrity_busy' || response?.status === 409
+          ? t('已有完整性检查正在运行，请稍后重试')
+          : t('数据库完整性检查失败，请稍后重试')
+      )
     } finally {
       setCheckingDb(false)
     }
@@ -278,49 +282,11 @@ export function UpdateCheckerSection({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={dbDialogOpen} onOpenChange={setDbDialogOpen}>
-        <DialogContent className='max-h-[80vh] max-w-2xl overflow-y-auto'>
-          <DialogHeader>
-            <DialogTitle>{t('数据库完整性检查异常日志')}</DialogTitle>
-            <DialogDescription>
-              {t(
-                '检测到数据库存在以下异常（仅只读检测，未对数据库做任何修改）：'
-              )}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className='space-y-4'>
-            {Array.isArray(dbReport?.issues) && dbReport.issues.length > 0 && (
-              <pre className='bg-muted text-destructive max-h-56 overflow-y-auto rounded-lg p-3 font-mono text-xs break-words whitespace-pre-wrap'>
-                {dbReport.issues.join('\n')}
-              </pre>
-            )}
-            {Array.isArray(dbReport?.warnings) &&
-              dbReport.warnings.length > 0 && (
-                <div className='space-y-2'>
-                  <div className='text-sm font-medium'>
-                    {t('版本兼容提示（不影响运行）')}
-                  </div>
-                  <pre className='bg-muted text-muted-foreground max-h-40 overflow-y-auto rounded-lg p-3 font-mono text-xs break-words whitespace-pre-wrap'>
-                    {dbReport.warnings.join('\n')}
-                  </pre>
-                </div>
-              )}
-            <div className='space-y-2'>
-              <div className='text-sm font-medium'>{t('完整检测日志')}</div>
-              <pre className='bg-muted max-h-64 overflow-y-auto rounded-lg p-3 font-mono text-xs break-words whitespace-pre-wrap'>
-                {Array.isArray(dbReport?.logs) ? dbReport.logs.join('\n') : ''}
-              </pre>
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button type='button' onClick={() => setDbDialogOpen(false)}>
-              {t('Close')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <DatabaseIntegrityReportDialog
+        report={dbReport}
+        open={dbDialogOpen}
+        onOpenChange={setDbDialogOpen}
+      />
 
       <Dialog
         open={walletInitConfirmOpen}

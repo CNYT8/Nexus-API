@@ -376,6 +376,10 @@ func GetUser(c *gin.Context) {
 		common.ApiErrorI18n(c, i18n.MsgUserNoPermissionSameLevel)
 		return
 	}
+	if err := model.FillUserAffCounts(model.DB.WithContext(c.Request.Context()), []*model.User{user}); err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	model.AttachUserMemberships([]*model.User{user})
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -447,6 +451,10 @@ func GetSelf(c *gin.Context) {
 	userRole := c.GetInt("role")
 	user, err := model.GetUserById(id, false)
 	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if err := model.FillUserAffCounts(model.DB.WithContext(c.Request.Context()), []*model.User{user}); err != nil {
 		common.ApiError(c, err)
 		return
 	}

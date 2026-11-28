@@ -1,535 +1,385 @@
 package model
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
-	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 	"gorm.io/gorm/schema"
 )
 
-type DatabaseIntegrityReport struct {
-	Healthy       bool     `json:"healthy"`
-	CheckedAt     int64    `json:"checked_at"`
-	MainDialect   string   `json:"main_dialect"`
-	LogDialect    string   `json:"log_dialect"`
-	SeparateLogDB bool     `json:"separate_log_db"`
-	TotalTables   int      `json:"total_tables"`
-	CheckedTables int      `json:"checked_tables"`
-	Issues        []string `json:"issues"`
-	Warnings      []string `json:"warnings"`
-	Logs          []string `json:"logs"`
+const DatabaseIntegrityTimeout = 2 * time.Minute
+
+// Use each connection's GORM schema cache: table prefixes/naming strategies may
+// differ between the primary DB and a separate log DB.
+func integrityModelSchema(db *gorm.DB, value interface{}) (*schema.Schema, error) {
+	statement := &gorm.Statement{DB: db}
+	err := statement.Parse(value)
+	return statement.Schema, err
 }
 
-// CheckDatabaseIntegrity performs a strictly read-only inspection of the connected
-// SQL database(s) (MySQL / PostgreSQL / SQLite, excluding Redis). It never executes
-// DDL or DML (no CREATE, ALTER, DROP, INSERT, UPDATE, DELETE).
+type integrityDatabaseTarget struct {
+	db      *gorm.DB
+	label   string
+	specs   []modelSpec
+	primary bool
+}
+
+// CheckDatabaseIntegrity retains the internal API used by migration regressions.
+// All inspection is read-only; report persistence belongs to the HTTP boundary.
 func CheckDatabaseIntegrity() DatabaseIntegrityReport {
-	now := time.Now().Unix()
-	report := DatabaseIntegrityReport{
-		Healthy:   true,
-		CheckedAt: now,
-		Issues:    make([]string, 0),
-		Warnings:  make([]string, 0),
-		Logs:      make([]string, 0),
-	}
+	return CheckDatabaseIntegrityContext(context.Background(), nil)
+}
 
-	addIssue := func(msg string) {
-		report.Healthy = false
-		report.Issues = append(report.Issues, msg)
-		report.Logs = append(report.Logs, "[ERROR] "+msg)
-	}
-	addWarning := func(msg string) {
-		report.Warnings = append(report.Warnings, msg)
-		report.Logs = append(report.Logs, "[WARN] "+msg)
-	}
-	addInfo := func(msg string) {
-		report.Logs = append(report.Logs, "[OK] "+msg)
-	}
-
+// CheckDatabaseIntegrityContext inspects registered schemas and rules. A bounded
+// scan may be incomplete; neither Healthy nor a passed rule asserts byte coverage.
+func CheckDatabaseIntegrityContext(ctx context.Context, sink func(DatabaseIntegrityCheck)) (report DatabaseIntegrityReport) {
+	ctx, cancel := context.WithTimeout(ctx, DatabaseIntegrityTimeout)
+	defer cancel()
+	report = newDatabaseIntegrityReport(sink)
+	defer func() {
+		if ctx.Err() != nil {
+			report.interrupted = true
+			report.addCheck(DatabaseIntegrityCheck{Check: "execution", Status: "skipped", Message: "检查已超时或请求已取消；未完成项目不能视为通过"})
+		}
+		report.finish()
+	}()
 	if DB == nil {
-		addIssue("主数据库实例未初始化 (model.DB is nil)")
+		report.interrupted = true
+		report.addCheck(DatabaseIntegrityCheck{Check: "connection", Database: "main", Status: "error", Message: "主数据库未初始化"})
 		return report
 	}
-
 	report.MainDialect = DB.Dialector.Name()
-	separateLogDB := LOG_DB != nil && LOG_DB != DB
-	report.SeparateLogDB = separateLogDB
-	if separateLogDB {
+	report.LogDialect = report.MainDialect
+	report.SeparateLogDB = LOG_DB != nil && !sameIntegrityDatabase(DB, LOG_DB)
+	if LOG_DB != nil {
 		report.LogDialect = LOG_DB.Dialector.Name()
-	} else {
-		report.LogDialect = report.MainDialect
 	}
-
-	inspectDBTarget(DB, "主数据库 (SQL_DSN)", primaryDBModelSpecs(), &report, addInfo, addIssue, addWarning)
-	if separateLogDB {
-		inspectDBTarget(LOG_DB, "日志数据库 (LOG_SQL_DSN)", logDBModelSpecs(), &report, addInfo, addIssue, addWarning)
+	targets := integrityDatabaseTargets()
+	for _, target := range targets {
+		report.TotalTables += len(target.specs)
 	}
-	if IsClickHouseLogDB() {
-		if LogMetaDB == nil {
-			addIssue("日志辅助关系库未初始化 (LogMetaDB is nil)")
-		} else {
-			inspectDBTarget(LogMetaDB, "日志辅助数据库 (LOG_META_SQL_DSN)", logMetadataModelSpecs(true), &report, addInfo, addIssue, addWarning)
+	for _, target := range targets {
+		if ctx.Err() != nil {
+			report.addCheck(DatabaseIntegrityCheck{Check: "database", Database: target.label, Status: "skipped", Message: "执行中断，此数据库尚未检查"})
+			continue
 		}
+		inspectIntegrityTarget(ctx, target, &report)
 	}
-
+	if IsClickHouseLogDB() && LogMetaDB == nil {
+		report.interrupted = true
+		report.addCheck(DatabaseIntegrityCheck{Check: "connection", Database: "log_metadata", Status: "error", Message: "ClickHouse 日志辅助关系库未初始化"})
+	}
+	report.addCheck(DatabaseIntegrityCheck{Check: "coverage", Status: "unsupported", Message: "范围为当前连接可访问的数据库对象、已登记模型及规则；不证明每个字节有业务价值，不覆盖备份、Redis、外部文件或任意自定义业务语义"})
 	return report
 }
 
-func inspectDBTarget(
-	db *gorm.DB,
-	label string,
-	specs []modelSpec,
-	report *DatabaseIntegrityReport,
-	addInfo func(string),
-	addIssue func(string),
-	addWarning func(string),
-) {
-	dialect := db.Dialector.Name()
-	sqlDB, err := db.DB()
-	if err != nil {
-		addIssue(fmt.Sprintf("%s: 获取底层数据库连接失败: %v", label, err))
-		return
+// GORM sessions can share a pool without sharing the same *gorm.DB pointer.
+// Merge their registries so ClickHouse metadata on the primary DB is inspected
+// once and is not reported as an unknown table by the other logical role.
+func sameIntegrityDatabase(a, b *gorm.DB) bool {
+	if a == nil || b == nil {
+		return a == b
 	}
-	if err := sqlDB.Ping(); err != nil {
-		addIssue(fmt.Sprintf("%s (%s): 数据库连接 Ping 失败: %v", label, dialect, err))
-		return
+	if a == b {
+		return true
 	}
-	addInfo(fmt.Sprintf("%s (%s): 数据库连接正常", label, dialect))
-
-	if dialect == "mysql" {
-		if err := checkMySQLChineseSupport(db); err != nil {
-			addIssue(fmt.Sprintf("%s (MySQL): 字符集/排序规则兼容性异常: %v", label, err))
-		} else {
-			addInfo(fmt.Sprintf("%s (MySQL): 字符集与中文排序规则兼容", label))
-		}
-	} else if dialect == "sqlite" {
-		var integrityResult string
-		if err := db.Raw("PRAGMA quick_check(1)").Scan(&integrityResult).Error; err != nil {
-			addIssue(fmt.Sprintf("%s (SQLite): PRAGMA quick_check 执行失败: %v", label, err))
-		} else if !strings.EqualFold(strings.TrimSpace(integrityResult), "ok") {
-			addIssue(fmt.Sprintf("%s (SQLite): 数据库物理完整性校验异常: %s", label, integrityResult))
-		} else {
-			addInfo(fmt.Sprintf("%s (SQLite): PRAGMA quick_check 物理完整性正常", label))
-		}
-	}
-
-	actualColumnsByTable, engineIssues, err := loadDatabaseTableColumnsReadOnly(db, dialect)
-	if err != nil {
-		addIssue(fmt.Sprintf("%s (%s): 读取数据库元数据表结构失败: %v", label, dialect, err))
-		return
-	}
-	for _, engIssue := range engineIssues {
-		addIssue(fmt.Sprintf("%s (%s): %s", label, dialect, engIssue))
-	}
-
-	expectedTables := make(map[string]struct{}, len(specs))
-	var namer schema.Namer
-	if db.Config != nil && db.Config.NamingStrategy != nil {
-		namer = db.Config.NamingStrategy
-	} else {
-		namer = schema.NamingStrategy{}
-	}
-
-	for _, spec := range specs {
-		report.TotalTables++
-		s, parseErr := schema.Parse(spec.Model, &syncMapPool, namer)
-		if parseErr != nil || s == nil {
-			addIssue(fmt.Sprintf("%s: 解析系统模型 %s 失败: %v", label, spec.Name, parseErr))
-			continue
-		}
-		tableName := s.Table
-		expectedTables[strings.ToLower(tableName)] = struct{}{}
-
-		colSet, tableExists := actualColumnsByTable[strings.ToLower(tableName)]
-		if !tableExists {
-			if !db.Migrator().HasTable(tableName) {
-				addIssue(fmt.Sprintf("%s: 缺失系统核心表 `%s` (模型 %s)", label, tableName, spec.Name))
-				continue
-			}
-			colSet = make(map[string]string)
-		}
-
-		// Check missing columns AND unrecognized extra columns against GORM schema
-		var missingCols []string
-		var selectCols []string
-		expectedCols := make(map[string]struct{}, len(s.Fields))
-		for _, field := range s.Fields {
-			if field.DBName == "" || (dialect == "clickhouse" && spec.Name == "Log" && field.Name == "ChannelName") {
-				continue
-			}
-			colLower := strings.ToLower(field.DBName)
-			expectedCols[colLower] = struct{}{}
-			selectCols = append(selectCols, quoteIdentifierReadOnly(dialect, field.DBName))
-			if len(colSet) > 0 {
-				if _, ok := colSet[colLower]; !ok {
-					missingCols = append(missingCols, field.DBName)
-				}
-			} else if !db.Migrator().HasColumn(spec.Model, field.DBName) {
-				missingCols = append(missingCols, field.DBName)
-			}
-		}
-		if len(missingCols) > 0 {
-			addIssue(fmt.Sprintf("%s: 表 `%s` (模型 %s) 缺失字段: [%s]", label, tableName, spec.Name, strings.Join(missingCols, ", ")))
-			continue
-		}
-
-		var unknownCols []string
-		for actualColLower := range colSet {
-			if _, ok := expectedCols[actualColLower]; !ok {
-				unknownCols = append(unknownCols, actualColLower)
-			}
-		}
-		sort.Strings(unknownCols)
-		if len(unknownCols) > 0 {
-			// Extra columns are usually schema written by a NEWER version of this
-			// project (or by an upstream release this build predates). They are a
-			// version-compatibility notice, NOT corruption: reads still work because
-			// every column this build needs exists. Only truly unreadable or
-			// physically broken structures are reported as errors.
-			addWarning(fmt.Sprintf("%s: 表 `%s` (模型 %s) 存在本版本未使用的额外字段（通常由更新版本写入，不影响读写）: [%s]", label, tableName, spec.Name, strings.Join(unknownCols, ", ")))
-		}
-
-		// Read-only probe query: verify table storage engine is not corrupted and all model columns are readable
-		quotedTable := quoteIdentifierReadOnly(dialect, tableName)
-		probeColExpr := "1"
-		if len(selectCols) > 0 {
-			probeColExpr = strings.Join(selectCols, ", ")
-		}
-		probeSQL := fmt.Sprintf("SELECT %s FROM %s LIMIT 1", probeColExpr, quotedTable)
-		rows, queryErr := db.Raw(probeSQL).Rows()
-		if queryErr != nil {
-			addIssue(fmt.Sprintf("%s: 表 `%s` (模型 %s) 读取异常或表已损坏: %v", label, tableName, spec.Name, queryErr))
-			continue
-		}
-		_ = rows.Close()
-
-		// Dialect-specific physical / metadata corruption check (strictly read-only)
-		if dialect == "mysql" {
-			if checkErr := checkMySQLTableReadOnly(db, quotedTable); checkErr != nil {
-				addIssue(fmt.Sprintf("%s: 表 `%s` (模型 %s) MySQL CHECK TABLE 检测到表或索引损坏: %v", label, tableName, spec.Name, checkErr))
-				continue
-			}
-		} else if dialect == "postgres" {
-			if checkErr := checkPostgresTableReadOnly(db, tableName); checkErr != nil {
-				addIssue(fmt.Sprintf("%s: 表 `%s` (模型 %s) PostgreSQL 索引/约束完整性异常: %v", label, tableName, spec.Name, checkErr))
-				continue
-			}
-		}
-
-		// Dialect-specific column type compatibility checks (read-only)
-		if tableName == "tokens" && (dialect == "mysql" || dialect == "postgres") {
-			if dataType, ok := colSet["model_limits"]; ok && dataType != "" {
-				dtLower := strings.ToLower(dataType)
-				if !strings.Contains(dtLower, "text") && !strings.Contains(dtLower, "clob") {
-					addIssue(fmt.Sprintf("%s: 表 `tokens` 字段 `model_limits` 类型为 `%s`（建议为 `text` 以兼容长模型列表）", label, dataType))
-					continue
-				}
-			}
-		}
-		if tableName == "subscription_plans" && (dialect == "mysql" || dialect == "postgres") {
-			if dataType, ok := colSet["price_amount"]; ok && dataType != "" {
-				dtLower := strings.ToLower(dataType)
-				if !strings.Contains(dtLower, "decimal") && !strings.Contains(dtLower, "numeric") {
-					addIssue(fmt.Sprintf("%s: 表 `subscription_plans` 字段 `price_amount` 类型为 `%s`（期望 `decimal/numeric` 定点类型）", label, dataType))
-					continue
-				}
-			}
-		}
-
-		report.CheckedTables++
-		addInfo(fmt.Sprintf("%s: 表 `%s` (%s) 结构与读取校验正常 (%d 个字段)", label, tableName, spec.Name, len(selectCols)))
-	}
-
-	// Archives are registered compatibility data, never unknown/unused tables.
-	// Separate log databases deliberately do not require main-DB receipts.
-	if _, registered := expectedTables[(SchemaCompatibilityMigration{}).TableName()]; registered {
-		inspectCompatibilityArchives(db, label, actualColumnsByTable, expectedTables, report, addInfo, addIssue, addWarning)
-	}
-
-	// Report any unknown tables in the schema that are not recognized by Nexus-API
-	ignoredExtraTables := map[string]struct{}{
-		"sqlite_sequence":   {},
-		"schema_migrations": {},
-		"gorm_migrations":   {},
-	}
-	var unknownTables []string
-	for tblLower := range actualColumnsByTable {
-		if _, expected := expectedTables[tblLower]; expected {
-			continue
-		}
-		if _, ignored := ignoredExtraTables[tblLower]; ignored {
-			continue
-		}
-		unknownTables = append(unknownTables, tblLower)
-	}
-	sort.Strings(unknownTables)
-	if len(unknownTables) > 0 {
-		addWarning(fmt.Sprintf("%s: 发现非本系统原生的数据表 (%d 个)（可能属于其他版本或第三方插件，本系统不会读写，不影响运行）: [%s]", label, len(unknownTables), strings.Join(unknownTables, ", ")))
-	}
-
-	if db == DB {
-		inspectWalletLedgerReadOnly(db, label, addInfo, addIssue)
-	}
+	ap, ae := a.DB()
+	bp, be := b.DB()
+	return ae == nil && be == nil && ap == bp
 }
 
-func inspectWalletLedgerReadOnly(
-	db *gorm.DB,
-	label string,
-	addInfo func(string),
-	addIssue func(string),
-) {
-	active, err := WalletCreditLedgerActive(db)
-	if err != nil {
-		addIssue(fmt.Sprintf("%s: 读取钱包账本初始化状态失败: %v", label, err))
-		return
-	}
-	if !active {
-		addInfo(fmt.Sprintf("%s: 钱包账本基线尚未初始化 (可在运维设置中点击“钱包账本初始化”)", label))
-		return
-	}
-
-	afterUserID := 0
-	const batchSize = 2000
-	var mismatchCount int
-	var sampleUsers []string
-	for {
-		batch, next, done, recErr := ReconcileWalletCreditBatch(db, afterUserID, batchSize)
-		if recErr != nil {
-			addIssue(fmt.Sprintf("%s: 钱包账本只读对账检查失败: %v", label, recErr))
+func integrityDatabaseTargets() []integrityDatabaseTarget {
+	var targets []integrityDatabaseTarget
+	add := func(db *gorm.DB, label string, specs []modelSpec, primary bool) {
+		if db == nil {
 			return
 		}
-		for _, item := range batch {
-			mismatchCount++
-			if len(sampleUsers) < 5 {
-				sampleUsers = append(sampleUsers, fmt.Sprintf("user=%d(quota=%d,expected=%d)", item.UserID, item.Quota, item.ExpectedQuota))
+		for i := range targets {
+			if sameIntegrityDatabase(targets[i].db, db) {
+				targets[i].specs = mergeIntegritySpecs(db, targets[i].specs, specs)
+				targets[i].primary = targets[i].primary || primary
+				return
 			}
 		}
-		if done {
-			break
-		}
-		afterUserID = next
+		targets = append(targets, integrityDatabaseTarget{db: db, label: label, specs: mergeIntegritySpecs(db, nil, specs), primary: primary})
 	}
-	if mismatchCount > 0 {
-		addIssue(fmt.Sprintf("%s: 钱包账本存在 %d 个用户余额与来源批次不一致: [%s]", label, mismatchCount, strings.Join(sampleUsers, ", ")))
-		return
+	add(DB, "main", primaryDBModelSpecs(), true)
+	add(LOG_DB, "logs", logDBModelSpecs(), false)
+	if IsClickHouseLogDB() {
+		add(LogMetaDB, "log_metadata", logMetadataModelSpecs(true), false)
 	}
-	addInfo(fmt.Sprintf("%s: 钱包账本基线已初始化且全部用户余额与账本批次一致", label))
+	return targets
 }
 
-var syncMapPool sync.Map
+func mergeIntegritySpecs(db *gorm.DB, existing, additional []modelSpec) []modelSpec {
+	result := append([]modelSpec{}, existing...)
+	seen := map[string]bool{}
+	for _, spec := range existing {
+		s, err := integrityModelSchema(db, spec.Model)
+		if err == nil {
+			seen[s.Table] = true
+		}
+	}
+	for _, spec := range additional {
+		s, err := integrityModelSchema(db, spec.Model)
+		if err != nil || !seen[s.Table] {
+			result = append(result, spec)
+		}
+		if err == nil {
+			seen[s.Table] = true
+		}
+	}
+	return result
+}
+
+func inspectIntegrityTarget(ctx context.Context, target integrityDatabaseTarget, report *DatabaseIntegrityReport) {
+	emit := func(check DatabaseIntegrityCheck) {
+		if check.Status == "skipped" {
+			switch check.Check {
+			case "data.scan", "data.coverage", "business", "business.rule", "business.rules", "snapshot", "log_ids", "log_id_sequence", "physical", "foreign_key_data", "btree_storage":
+				report.interrupted = true
+			case "business.wallet_reconciliation":
+				if check.Object != "baseline_not_initialized" {
+					report.interrupted = true
+				}
+			}
+		}
+		if check.Database == "" {
+			check.Database = target.label
+		}
+		report.addCheck(check)
+	}
+	// GORM errors can interpolate scanned values or SQL parameters. Integrity
+	// findings use static messages and object names; silence the SQL logger here.
+	db := target.db.Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)}).WithContext(ctx)
+	pool, err := db.DB()
+	if err != nil || pool.PingContext(ctx) != nil {
+		report.interrupted = true
+		emit(DatabaseIntegrityCheck{Check: "connection", Status: "error", Message: "数据库连接不可用；连接细节未写入报告"})
+		return
+	}
+	emit(DatabaseIntegrityCheck{Check: "connection", Status: "passed", Message: "数据库连接可用"})
+	actual, engineIssues, err := loadDatabaseTableColumnsReadOnly(db, db.Dialector.Name())
+	if err != nil {
+		report.interrupted = true
+		emit(DatabaseIntegrityCheck{Check: "catalog", Status: "error", Message: "无法读取数据库对象目录，检查未完成"})
+		return
+	}
+	for _, issue := range engineIssues {
+		emit(DatabaseIntegrityCheck{Check: "storage_engine", Status: "error", Message: issue})
+	}
+	expected := map[string]struct{}{}
+	var schemas []*schema.Schema
+	for _, spec := range target.specs {
+		s, parseErr := integrityModelSchema(db, spec.Model)
+		if parseErr != nil {
+			report.interrupted = true
+			emit(DatabaseIntegrityCheck{Check: "model", Object: spec.Name, Status: "error", Message: "无法解析已登记模型"})
+			continue
+		}
+		expected[strings.ToLower(s.Table)] = struct{}{}
+		if ctx.Err() != nil {
+			emit(DatabaseIntegrityCheck{Check: "table", Table: s.Table, Status: "skipped", Message: "执行中断，此表尚未检查"})
+			continue
+		}
+		if _, exists := actual[strings.ToLower(s.Table)]; !exists {
+			emit(DatabaseIntegrityCheck{Check: "table", Table: s.Table, Status: "error", Message: "缺少已登记的数据表"})
+			continue
+		}
+		report.CheckedTables++
+		if db.Dialector.Name() != "clickhouse" {
+			inspectIntegritySchema(db, s, emit)
+		}
+		schemas = append(schemas, s)
+	}
+	inspectIntegrityEngine(db, emit)
+	if target.primary && ctx.Err() == nil {
+		// Archives are known preserved data. Receipt validity does not prove a
+		// byte-for-byte copy: destinations may legitimately have changed since.
+		adapt := func(status string) func(string) {
+			return func(message string) {
+				emit(DatabaseIntegrityCheck{Check: "compatibility_archive", Status: status, Message: message})
+			}
+		}
+		inspectCompatibilityArchives(db, target.label, actual, expected, report, adapt("passed"), adapt("error"), adapt("warning"))
+	}
+	inspectIntegrityObjects(db, expected, emit)
+	if ctx.Err() != nil {
+		return
+	}
+	if db.Dialector.Name() == "clickhouse" {
+		emit(DatabaseIntegrityCheck{Check: "snapshot", Status: "unsupported", Message: "ClickHouse 与辅助关系库不共享事务快照；跨库时间点一致性未验证"})
+		for _, s := range schemas {
+			inspectIntegrityTableData(db, s, emit)
+		}
+		return
+	}
+	// MyISAM and other nontransactional engines cannot provide the snapshot
+	// required by the wallet aggregate. Do not produce false mismatches.
+	consistent := true
+	if db.Dialector.Name() == "mysql" {
+		var count int64
+		if err := db.Raw("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE' AND (ENGINE IS NULL OR UPPER(ENGINE) <> 'INNODB')").Scan(&count).Error; err != nil || count != 0 {
+			consistent = false
+		}
+	}
+	options := &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
+	if db.Dialector.Name() == "sqlite" {
+		// SQLite's deferred read transaction pins a snapshot on its first SELECT;
+		// its driver does not implement database/sql read-only/isolation options.
+		options = &sql.TxOptions{}
+	}
+	tx := db.Begin(options)
+	if tx.Error != nil {
+		report.interrupted = true
+		emit(DatabaseIntegrityCheck{Check: "snapshot", Status: "skipped", Message: "无法建立一致性读取事务，数据与账务检查未执行"})
+		return
+	}
+	defer tx.Rollback()
+	if consistent {
+		emit(DatabaseIntegrityCheck{Check: "snapshot", Status: "passed", Message: "数据扫描与账务检查使用同一数据库事务快照"})
+	} else {
+		emit(DatabaseIntegrityCheck{Check: "snapshot", Status: "unsupported", Message: "包含非 InnoDB 表或引擎信息不可读；逐表扫描不提供跨表一致性保证"})
+	}
+	for _, s := range schemas {
+		if ctx.Err() != nil {
+			emit(DatabaseIntegrityCheck{Check: "data.scan", Table: s.Table, Status: "skipped", Message: "执行中断，此表数据尚未扫描"})
+			continue
+		}
+		if !integritySnapshotStep(tx, func() { inspectIntegrityTableData(tx, s, emit) }, emit) {
+			report.interrupted = true
+			return
+		}
+	}
+	if target.primary && ctx.Err() == nil {
+		if consistent {
+			if !integritySnapshotStep(tx, func() { inspectIntegrityBusiness(tx, emit) }, emit) {
+				report.interrupted = true
+			}
+		} else {
+			emit(DatabaseIntegrityCheck{Check: "business", Status: "skipped", Message: "无法保证跨表一致性，未进行钱包及业务关系对账"})
+		}
+	}
+}
+
+// A PostgreSQL statement error aborts its transaction. Recover to a savepoint
+// after each read step so one malformed table cannot poison all later scans.
+// Savepoints change only transaction state; the outer transaction is rolled back.
+func integritySnapshotStep(tx *gorm.DB, inspect func(), emit func(DatabaseIntegrityCheck)) bool {
+	if tx.Dialector.Name() != "postgres" {
+		inspect()
+		return true
+	}
+	if tx.Exec("SAVEPOINT integrity_scan").Error != nil {
+		emit(DatabaseIntegrityCheck{Check: "snapshot", Status: "skipped", Message: "无法隔离读取步骤，一致性检查未完成"})
+		return false
+	}
+	inspect()
+	if tx.Exec("ROLLBACK TO SAVEPOINT integrity_scan").Error != nil || tx.Exec("RELEASE SAVEPOINT integrity_scan").Error != nil {
+		emit(DatabaseIntegrityCheck{Check: "snapshot", Status: "skipped", Message: "读取事务无法继续，剩余检查未执行"})
+		return false
+	}
+	return true
+}
+
+// Kept for focused migration tests and older in-package callers.
+func inspectDBTarget(db *gorm.DB, label string, specs []modelSpec, report *DatabaseIntegrityReport, addInfo, addIssue, addWarning func(string)) {
+	prior := report.sink
+	report.sink = func(check DatabaseIntegrityCheck) {
+		if prior != nil {
+			prior(check)
+		}
+		switch check.Status {
+		case "error":
+			addIssue(check.Message)
+		case "passed":
+			addInfo(check.Message)
+		default:
+			addWarning(check.Message)
+		}
+	}
+	defer func() { report.sink = prior }()
+	ctx, cancel := context.WithTimeout(context.Background(), DatabaseIntegrityTimeout)
+	defer cancel()
+	report.TotalTables += len(specs)
+	inspectIntegrityTarget(ctx, integrityDatabaseTarget{db: db, label: label, specs: specs}, report)
+}
 
 func quoteIdentifierReadOnly(dialect, ident string) string {
-	safe := strings.ReplaceAll(ident, "`", "")
-	safe = strings.ReplaceAll(safe, `"`, "")
 	if dialect == "postgres" {
-		return `"` + safe + `"`
+		return `"` + strings.ReplaceAll(ident, `"`, `""`) + `"`
 	}
-	return "`" + safe + "`"
+	return "`" + strings.ReplaceAll(ident, "`", "``") + "`"
 }
 
 func loadDatabaseTableColumnsReadOnly(db *gorm.DB, dialect string) (map[string]map[string]string, []string, error) {
 	result := make(map[string]map[string]string)
 	var engineIssues []string
-
+	var columns []struct {
+		TableName  string
+		ColumnName string
+		DataType   string
+	}
 	switch dialect {
 	case "clickhouse":
-		var rows []struct {
-			Table string `gorm:"column:table"`
-			Name  string `gorm:"column:name"`
-			Type  string `gorm:"column:type"`
-		}
-		if err := db.Raw("SELECT table, name, type FROM system.columns WHERE database = currentDatabase()").Scan(&rows).Error; err != nil {
+		if err := db.Raw("SELECT table AS table_name, name AS column_name, type AS data_type FROM system.columns WHERE database = currentDatabase()").Scan(&columns).Error; err != nil {
 			return nil, nil, err
 		}
-		for _, row := range rows {
-			table := strings.ToLower(row.Table)
-			if result[table] == nil {
-				result[table] = make(map[string]string)
-			}
-			result[table][strings.ToLower(row.Name)] = row.Type
-		}
-		return result, nil, nil
 	case "mysql":
-		// Verify no corrupted tables with missing engine/comment in information_schema.TABLES
-		type mysqlTableRow struct {
-			TableName    string  `gorm:"column:TABLE_NAME"`
-			Engine       *string `gorm:"column:ENGINE"`
-			TableComment string  `gorm:"column:TABLE_COMMENT"`
+		var tables []struct {
+			Name   string
+			Engine sql.NullString
 		}
-		var tableRows []mysqlTableRow
-		if err := db.Raw(`SELECT TABLE_NAME, ENGINE, TABLE_COMMENT
-			FROM information_schema.TABLES
-			WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'`).Scan(&tableRows).Error; err != nil {
+		if err := db.Raw("SELECT TABLE_NAME AS name, ENGINE AS engine FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'").Scan(&tables).Error; err != nil {
 			return nil, nil, err
 		}
-		for _, tr := range tableRows {
-			tblLower := strings.ToLower(tr.TableName)
-			if tr.Engine == nil || strings.TrimSpace(*tr.Engine) == "" {
-				engineIssues = append(engineIssues, fmt.Sprintf("表 `%s` 存储引擎为空或已损坏 (%s)", tr.TableName, tr.TableComment))
-			}
-			if _, ok := result[tblLower]; !ok {
-				result[tblLower] = make(map[string]string)
+		for _, table := range tables {
+			result[strings.ToLower(table.Name)] = map[string]string{}
+			if !table.Engine.Valid || table.Engine.String == "" {
+				engineIssues = append(engineIssues, fmt.Sprintf("表 %s 存储引擎信息缺失", table.Name))
 			}
 		}
-
-		type mysqlColRow struct {
-			TableName  string `gorm:"column:TABLE_NAME"`
-			ColumnName string `gorm:"column:COLUMN_NAME"`
-			ColumnType string `gorm:"column:COLUMN_TYPE"`
-		}
-		var colRows []mysqlColRow
-		if err := db.Raw(`SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE
-			FROM information_schema.COLUMNS
-			WHERE TABLE_SCHEMA = DATABASE()`).Scan(&colRows).Error; err != nil {
+		if err := db.Raw("SELECT TABLE_NAME AS table_name, COLUMN_NAME AS column_name, COLUMN_TYPE AS data_type FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()").Scan(&columns).Error; err != nil {
 			return nil, engineIssues, err
 		}
-		for _, cr := range colRows {
-			tblLower := strings.ToLower(cr.TableName)
-			if _, ok := result[tblLower]; !ok {
-				result[tblLower] = make(map[string]string)
-			}
-			result[tblLower][strings.ToLower(cr.ColumnName)] = cr.ColumnType
-		}
-		return result, engineIssues, nil
-
 	case "postgres":
-		type pgTableRow struct {
-			TableName string `gorm:"column:table_name"`
-		}
-		var tableRows []pgTableRow
-		if err := db.Raw(`SELECT table_name
-			FROM information_schema.tables
-			WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'`).Scan(&tableRows).Error; err != nil {
+		if err := db.Raw("SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_schema = current_schema()").Scan(&columns).Error; err != nil {
 			return nil, nil, err
 		}
-		for _, tr := range tableRows {
-			tblLower := strings.ToLower(tr.TableName)
-			if _, ok := result[tblLower]; !ok {
-				result[tblLower] = make(map[string]string)
-			}
-		}
-
-		type pgColRow struct {
-			TableName  string `gorm:"column:table_name"`
-			ColumnName string `gorm:"column:column_name"`
-			DataType   string `gorm:"column:data_type"`
-		}
-		var colRows []pgColRow
-		if err := db.Raw(`SELECT table_name, column_name, data_type
-			FROM information_schema.columns
-			WHERE table_schema = current_schema()`).Scan(&colRows).Error; err != nil {
-			return nil, nil, err
-		}
-		for _, cr := range colRows {
-			tblLower := strings.ToLower(cr.TableName)
-			if _, ok := result[tblLower]; !ok {
-				result[tblLower] = make(map[string]string)
-			}
-			result[tblLower][strings.ToLower(cr.ColumnName)] = cr.DataType
-		}
-		return result, nil, nil
-
 	case "sqlite":
-		type sqliteMasterRow struct {
-			Name string `gorm:"column:name"`
-		}
-		var tables []sqliteMasterRow
-		if err := db.Raw(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`).Scan(&tables).Error; err != nil {
+		var tables []struct{ Name string }
+		if err := db.Raw("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").Scan(&tables).Error; err != nil {
 			return nil, nil, err
 		}
-		for _, t := range tables {
-			tblLower := strings.ToLower(t.Name)
-			result[tblLower] = make(map[string]string)
-			var cols []struct {
-				Name string `gorm:"column:name"`
-				Type string `gorm:"column:type"`
+		for _, table := range tables {
+			name := strings.ToLower(table.Name)
+			result[name] = map[string]string{}
+			var fields []struct {
+				Name string
+				Type string
 			}
-			safeName := strings.ReplaceAll(t.Name, "`", "")
-			if err := db.Raw("PRAGMA table_info(`" + safeName + "`)").Scan(&cols).Error; err != nil {
+			if err := db.Raw("SELECT name, type FROM pragma_table_xinfo(?)", table.Name).Scan(&fields).Error; err != nil {
 				return nil, nil, err
 			}
-			for _, c := range cols {
-				result[tblLower][strings.ToLower(c.Name)] = c.Type
+			for _, field := range fields {
+				result[name][strings.ToLower(field.Name)] = field.Type
 			}
 		}
 		return result, nil, nil
-
 	default:
-		return result, nil, nil
+		return nil, nil, fmt.Errorf("unsupported integrity dialect")
 	}
-}
-
-func checkMySQLTableReadOnly(db *gorm.DB, quotedTable string) error {
-	type checkTableRow struct {
-		Table   string `gorm:"column:Table"`
-		Op      string `gorm:"column:Op"`
-		MsgType string `gorm:"column:Msg_type"`
-		MsgText string `gorm:"column:Msg_text"`
-	}
-	var rows []checkTableRow
-	if err := db.Raw(fmt.Sprintf("CHECK TABLE %s FAST QUICK", quotedTable)).Scan(&rows).Error; err != nil {
-		return err
-	}
-	for _, r := range rows {
-		msgType := strings.ToLower(strings.TrimSpace(r.MsgType))
-		msgText := strings.TrimSpace(r.MsgText)
-		if msgType == "error" || (msgType == "status" && !strings.EqualFold(msgText, "ok") && !strings.Contains(strings.ToLower(msgText), "already up to date")) {
-			return fmt.Errorf("%s: %s", r.MsgType, msgText)
+	for _, column := range columns {
+		name := strings.ToLower(column.TableName)
+		if result[name] == nil {
+			result[name] = map[string]string{}
 		}
+		result[name][strings.ToLower(column.ColumnName)] = column.DataType
 	}
-	return nil
-}
-
-func checkPostgresTableReadOnly(db *gorm.DB, tableName string) error {
-	type invalidIndexRow struct {
-		IndexName string `gorm:"column:index_name"`
-	}
-	var invalidIndexes []invalidIndexRow
-	if err := db.Raw(`
-		SELECT c2.relname AS index_name
-		FROM pg_index i
-		JOIN pg_class c1 ON c1.oid = i.indrelid
-		JOIN pg_class c2 ON c2.oid = i.indexrelid
-		JOIN pg_namespace n ON n.oid = c1.relnamespace
-		WHERE n.nspname = current_schema()
-		  AND LOWER(c1.relname) = LOWER(?)
-		  AND (NOT i.indisvalid OR NOT i.indisready)
-	`, tableName).Scan(&invalidIndexes).Error; err != nil {
-		return err
-	}
-	if len(invalidIndexes) > 0 {
-		names := make([]string, 0, len(invalidIndexes))
-		for _, idx := range invalidIndexes {
-			names = append(names, idx.IndexName)
-		}
-		return fmt.Errorf("存在失效或未就绪的索引: [%s]", strings.Join(names, ", "))
-	}
-
-	type invalidConstraintRow struct {
-		ConName string `gorm:"column:conname"`
-	}
-	var invalidConstraints []invalidConstraintRow
-	if err := db.Raw(`
-		SELECT con.conname AS conname
-		FROM pg_constraint con
-		JOIN pg_class rel ON rel.oid = con.conrelid
-		JOIN pg_namespace n ON n.oid = rel.relnamespace
-		WHERE n.nspname = current_schema()
-		  AND LOWER(rel.relname) = LOWER(?)
-		  AND NOT con.convalidated
-	`, tableName).Scan(&invalidConstraints).Error; err != nil {
-		return err
-	}
-	if len(invalidConstraints) > 0 {
-		names := make([]string, 0, len(invalidConstraints))
-		for _, c := range invalidConstraints {
-			names = append(names, c.ConName)
-		}
-		return fmt.Errorf("存在未验证的约束: [%s]", strings.Join(names, ", "))
-	}
-	return nil
+	return result, engineIssues, nil
 }

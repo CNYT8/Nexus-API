@@ -174,20 +174,25 @@ func initClickHouseLogs() error {
 }
 
 func validateClickHouseLogs(ctx context.Context) (binding, createSQL string, err error) {
+	return validateClickHouseLogsReadOnly(LOG_DB.WithContext(ctx))
+}
+
+// Shared by startup and integrity inspection; this helper only reads metadata.
+func validateClickHouseLogsReadOnly(db *gorm.DB) (binding, createSQL string, err error) {
 	var table struct {
 		Database string
 		Engine   string
 		UUID     string `gorm:"column:uuid"`
 		DDL      string `gorm:"column:ddl"`
 	}
-	result := LOG_DB.WithContext(ctx).Raw("SELECT database, engine, toString(uuid) AS uuid, create_table_query AS ddl FROM system.tables WHERE database = currentDatabase() AND name = 'logs'").Scan(&table)
+	result := db.Raw("SELECT database, engine, toString(uuid) AS uuid, create_table_query AS ddl FROM system.tables WHERE database = currentDatabase() AND name = 'logs'").Scan(&table)
 	if result.Error != nil {
 		return "", "", result.Error
 	}
 	if table.Engine != "MergeTree" || table.UUID == "" || table.UUID == "00000000-0000-0000-0000-000000000000" {
 		return "", "", errors.New("ClickHouse logs require a plain MergeTree table in an Atomic database with a stable UUID")
 	}
-	columns, _, err := loadDatabaseTableColumnsReadOnly(LOG_DB.WithContext(ctx), common.DatabaseTypeClickHouse)
+	columns, _, err := loadDatabaseTableColumnsReadOnly(db, common.DatabaseTypeClickHouse)
 	if err != nil {
 		return "", "", err
 	}

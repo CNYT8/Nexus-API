@@ -48,9 +48,9 @@ const PlaygroundParameterPanel = ({
       role='region'
       aria-label={t('Parameter settings')}
       style={{
-        width: isMobile ? '100vw' : 360,
-        maxWidth: '100vw',
-        padding: 16,
+        width: isMobile ? '100vw' : 320,
+        maxWidth: isMobile ? '100vw' : 'calc(100vw - 24px)',
+        padding: 12,
         boxSizing: 'border-box',
       }}
     >
@@ -66,12 +66,12 @@ const PlaygroundParameterPanel = ({
           className='!rounded-lg'
         />
       </div>
-      <Typography.Paragraph type='tertiary' className='text-xs mb-4'>
+      <Typography.Paragraph type='tertiary' className='text-xs mb-2'>
         {t('Only enabled parameters are sent with the request.')}
       </Typography.Paragraph>
       <div
-        className='overflow-y-auto pr-2 model-settings-scroll'
-        style={{ maxHeight: 'min(60vh, 560px)' }}
+        className='overflow-y-auto overscroll-contain pr-1 model-settings-scroll [&>div]:mb-3 [&>div:last-child]:mb-0'
+        style={{ maxHeight: 'min(50vh, 360px)' }}
       >
         <ParameterControl
           inputs={inputs}

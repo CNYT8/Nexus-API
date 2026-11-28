@@ -443,7 +443,36 @@ export type UpstreamRatiosResponse = {
   }
 }
 
+export type DatabaseIntegrityCheckStatus =
+  | 'passed'
+  | 'error'
+  | 'warning'
+  | 'skipped'
+  | 'unsupported'
+
+export type DatabaseIntegrityCheck = {
+  check: string
+  database?: string
+  table?: string
+  object?: string
+  status: DatabaseIntegrityCheckStatus
+  expected?: unknown
+  actual?: unknown
+  message: string
+  count?: number
+  rows_checked?: number
+}
+
 export type DatabaseIntegrityReport = {
+  // Optional additions keep reports from older servers readable and exportable.
+  run_id?: string
+  status?: 'passed' | 'warning' | 'failed' | 'incomplete'
+  completed_at?: number
+  duration_ms?: number
+  truncated?: boolean
+  persisted?: boolean
+  checks?: DatabaseIntegrityCheck[]
+  summary?: Record<DatabaseIntegrityCheckStatus, number>
   healthy: boolean
   checked_at: number
   main_dialect: string
@@ -458,6 +487,7 @@ export type DatabaseIntegrityReport = {
 
 export type DatabaseIntegrityResponse = {
   success: boolean
+  code?: string
   message: string
   data: DatabaseIntegrityReport
 }

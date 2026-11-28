@@ -95,8 +95,8 @@ function PlaygroundParameterContent({
   return (
     <div
       className={cn(
-        'grid max-h-[min(28rem,calc(100dvh-10rem))] min-h-0 gap-3 overflow-y-auto overscroll-contain',
-        compact ? 'px-4 pb-4' : 'p-1'
+        'grid max-h-[min(22.5rem,50dvh)] min-h-0 gap-2 overflow-y-auto overscroll-contain',
+        compact ? 'px-3 pb-3' : 'p-1'
       )}
     >
       {PLAYGROUND_PARAMETER_CONTROLS.map((control) => {
@@ -107,7 +107,7 @@ function PlaygroundParameterContent({
         return (
           <div
             className={cn(
-              'border-border/70 bg-background/60 grid gap-2 rounded-lg border p-3',
+              'border-border/70 bg-background/60 grid gap-2 rounded-lg border p-2.5',
               (!enabled || disabled) && 'opacity-55'
             )}
             key={control.key}
@@ -225,13 +225,13 @@ export function PlaygroundParameterPanel(props: PlaygroundParameterPanelProps) {
           <TooltipContent>{t('Parameters')}</TooltipContent>
         </Tooltip>
         <SheetContent
-          className='max-h-[85dvh] overflow-hidden rounded-t-xl'
+          className='max-h-[70dvh] gap-2 overflow-hidden rounded-t-xl'
           showCloseButton={false}
           side='bottom'
         >
-          <SheetHeader className='pr-12'>
+          <SheetHeader className='p-3 pr-12'>
             <SheetTitle>{t('Parameter settings')}</SheetTitle>
-            <SheetDescription>
+            <SheetDescription className='text-xs leading-4'>
               {t('Only enabled parameters are sent with the request.')}
             </SheetDescription>
           </SheetHeader>
@@ -261,7 +261,7 @@ export function PlaygroundParameterPanel(props: PlaygroundParameterPanelProps) {
       </Tooltip>
       <PopoverContent
         align='start'
-        className='w-[22rem] max-w-[calc(100vw-2rem)] gap-3 p-3'
+        className='w-80 max-w-[calc(100vw-2rem)] gap-2 p-2.5'
         collisionPadding={8}
         side='top'
         sideOffset={8}

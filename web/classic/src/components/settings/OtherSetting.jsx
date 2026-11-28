@@ -33,6 +33,7 @@ import { marked } from 'marked';
 import { useTranslation } from 'react-i18next';
 import { StatusContext } from '../../context/Status';
 import Text from '@douyinfe/semi-ui/lib/es/typography/text';
+import DatabaseIntegrityReport from './DatabaseIntegrityReport';
 
 const LEGAL_USER_AGREEMENT_KEY = 'legal.user_agreement';
 const LEGAL_PRIVACY_POLICY_KEY = 'legal.privacy_policy';
@@ -307,27 +308,30 @@ const OtherSetting = () => {
         ...loadingInput,
         CheckDbIntegrity: true,
       }));
-      const res = await API.get('/api/option/db_integrity');
-      const { success, message, data } = res.data || {};
+      const res = await API.get('/api/option/db_integrity', {
+        timeout: 150000,
+        disableDuplicate: true,
+        skipErrorHandler: true,
+      });
+      const { success, code, message, data } = res.data || {};
       if (!success || !data) {
-        showError(message || t('数据库完整性检查失败，请稍后重试'));
+        showError(
+          code === 'db_integrity_busy'
+            ? t('已有完整性检查正在运行，请稍后重试')
+            : message || t('数据库完整性检查失败，请稍后重试'),
+        );
         return;
       }
-      const warningCount = Array.isArray(data.warnings)
-        ? data.warnings.length
-        : 0;
-      if (data.healthy) {
-        showSuccess(
-          `${t('数据库完整性正常')}（${data.main_dialect || 'SQL'}：${data.checked_tables || 0}/${data.total_tables || 0}）${warningCount > 0 ? `，${warningCount} 条版本兼容提示` : ''}`,
-        );
-      }
-      if (!data.healthy || warningCount > 0) {
-        setDbIntegrityReport(data);
-        setShowDbIntegrityModal(true);
-      }
+      setDbIntegrityReport(data);
+      setShowDbIntegrityModal(true);
     } catch (error) {
       console.error('Failed to check database integrity:', error);
-      showError(t('数据库完整性检查失败，请稍后重试'));
+      showError(
+        error?.response?.data?.code === 'db_integrity_busy' ||
+          error?.response?.status === 409
+          ? t('已有完整性检查正在运行，请稍后重试')
+          : t('数据库完整性检查失败，请稍后重试'),
+      );
     } finally {
       setLoadingInput((loadingInput) => ({
         ...loadingInput,
@@ -705,91 +709,11 @@ const OtherSetting = () => {
       >
         <div dangerouslySetInnerHTML={{ __html: updateData.content }}></div>
       </Modal>
-      <Modal
-        title={t('数据库完整性检查异常日志')}
+      <DatabaseIntegrityReport
+        report={dbIntegrityReport}
         visible={showDbIntegrityModal}
-        onCancel={() => setShowDbIntegrityModal(false)}
-        width={760}
-        footer={[
-          <Button
-            key='close'
-            type='primary'
-            onClick={() => setShowDbIntegrityModal(false)}
-          >
-            {t('我知道了')}
-          </Button>,
-        ]}
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <Text type='danger'>
-            {t(
-              '检测到数据库存在以下异常（仅只读检测，未对数据库做任何修改）：',
-            )}
-          </Text>
-          {Array.isArray(dbIntegrityReport?.issues) &&
-            dbIntegrityReport.issues.length > 0 && (
-              <pre
-                style={{
-                  margin: 0,
-                  padding: '12px',
-                  maxHeight: '220px',
-                  overflowY: 'auto',
-                  backgroundColor: 'var(--semi-color-fill-0)',
-                  borderRadius: '8px',
-                  fontFamily: 'JetBrains Mono, Consolas, monospace',
-                  fontSize: '12px',
-                  whiteSpace: 'pre-wrap',
-                  wordBreak: 'break-word',
-                  color: 'var(--semi-color-danger)',
-                }}
-              >
-                {dbIntegrityReport.issues.join('\n')}
-              </pre>
-            )}
-          {Array.isArray(dbIntegrityReport?.warnings) &&
-            dbIntegrityReport.warnings.length > 0 && (
-              <>
-                <Text strong>{t('版本兼容提示（不影响运行）')}</Text>
-                <pre
-                  style={{
-                    margin: 0,
-                    padding: '12px',
-                    maxHeight: '200px',
-                    overflowY: 'auto',
-                    backgroundColor: 'var(--semi-color-fill-0)',
-                    borderRadius: '8px',
-                    fontFamily: 'JetBrains Mono, Consolas, monospace',
-                    fontSize: '12px',
-                    whiteSpace: 'pre-wrap',
-                    wordBreak: 'break-word',
-                    color: 'var(--semi-color-warning)',
-                  }}
-                >
-                  {dbIntegrityReport.warnings.join('\n')}
-                </pre>
-              </>
-            )}
-          <Text strong>{t('完整检测日志')}</Text>
-          <pre
-            style={{
-              margin: 0,
-              padding: '12px',
-              maxHeight: '280px',
-              overflowY: 'auto',
-              backgroundColor: 'var(--semi-color-fill-0)',
-              borderRadius: '8px',
-              fontFamily: 'JetBrains Mono, Consolas, monospace',
-              fontSize: '12px',
-              whiteSpace: 'pre-wrap',
-              wordBreak: 'break-word',
-            }}
-          >
-            {Array.isArray(dbIntegrityReport?.logs)
-              ? dbIntegrityReport.logs.join('\n')
-              : ''}
-          </pre>
-        </div>
-      </Modal>
+        onClose={() => setShowDbIntegrityModal(false)}
+      />
     </Row>
   );
 };

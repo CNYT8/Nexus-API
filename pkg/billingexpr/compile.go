@@ -83,6 +83,17 @@ func CompileFromCache(exprStr string) (*vm.Program, error) {
 	return compileFromCacheByHash(exprStr, ExprHashString(exprStr))
 }
 
+// ValidateSyntax uses the production type environment without running the
+// expression, evaluating constant functions, or changing the billing cache.
+func ValidateSyntax(source string) error {
+	if len(source) > 1<<20 {
+		return fmt.Errorf("expression exceeds inspection size limit")
+	}
+	version, body := ParseExprVersion(source)
+	_, err := expr.Compile(body, expr.Env(getCompileEnv(version)), expr.AsFloat64(), expr.Optimize(false))
+	return err
+}
+
 // CompileFromCacheByHash is like CompileFromCache but accepts a pre-computed
 // hash, useful when the caller already has the BillingSnapshot.ExprHash.
 func CompileFromCacheByHash(exprStr, hash string) (*vm.Program, error) {

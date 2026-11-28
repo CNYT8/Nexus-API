@@ -122,7 +122,9 @@ function confirmedLogCleanupTask(response: LogCleanupTaskResponse) {
     task.kind !== 'log_cleanup' ||
     !['queued', 'running', 'succeeded', 'failed'].includes(task.status)
   ) {
-    throw new Error(response.message || i18next.t('Failed to load cleanup task'))
+    throw new Error(
+      response.message || i18next.t('Failed to load cleanup task')
+    )
   }
   return task
 }
@@ -171,7 +173,12 @@ export async function fetchUpstreamRatios(request: FetchUpstreamRatiosRequest) {
 export async function checkDatabaseIntegrity() {
   const res = await api.get<DatabaseIntegrityResponse>(
     '/api/option/db_integrity',
-    { disableDuplicate: true }
+    {
+      timeout: 150000,
+      disableDuplicate: true,
+      skipBusinessError: true,
+      skipErrorHandler: true,
+    }
   )
   return res.data
 }

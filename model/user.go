@@ -307,6 +307,11 @@ func GetAllUsers(pageInfo *common.PageInfo, sortOptions ...UserSortOptions) (use
 		return nil, 0, err
 	}
 
+	if err = FillUserAffCounts(tx, users); err != nil {
+		tx.Rollback()
+		return nil, 0, err
+	}
+
 	// Commit transaction
 	if err = tx.Commit().Error; err != nil {
 		return nil, 0, err
@@ -380,6 +385,11 @@ func SearchUsers(keyword string, group string, membershipTierId string, role *in
 		return nil, 0, err
 	}
 
+	if err = FillUserAffCounts(tx, users); err != nil {
+		tx.Rollback()
+		return nil, 0, err
+	}
+
 	// 提交事务
 	if err = tx.Commit().Error; err != nil {
 		return nil, 0, err
@@ -425,28 +435,6 @@ func HardDeleteUserById(id int) error {
 	}
 	user := User{Id: id}
 	return user.HardDelete()
-}
-
-func inviteUserTx(tx *gorm.DB, inviterId, inviteeId int) error {
-	if tx == nil || inviterId <= 0 || inviteeId <= 0 || common.QuotaForInviter <= 0 {
-		return nil
-	}
-	var inviter User
-	if err := lockForUpdate(tx).Select("id").First(&inviter, inviterId).Error; err != nil {
-		return err
-	}
-	result := tx.Model(&User{}).Where("id = ?", inviterId).Updates(map[string]interface{}{
-		"aff_count":   gorm.Expr("aff_count + ?", 1),
-		"aff_quota":   gorm.Expr("aff_quota + ?", common.QuotaForInviter),
-		"aff_history": gorm.Expr("aff_history + ?", common.QuotaForInviter),
-	})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected != 1 {
-		return gorm.ErrRecordNotFound
-	}
-	return nil
 }
 
 func (user *User) TransferAffQuotaToQuota(quota int) error {
@@ -504,9 +492,9 @@ func (user *User) TransferAffQuotaToQuota(quota int) error {
 	return nil
 }
 
-// applyRegistrationCreditsTx grants the registration trial and invitation
-// credits and returns the total quota actually added to the new user's wallet,
-// so the in-memory User stays consistent with the committed balance.
+// applyRegistrationCreditsTx records the invitation independently of rewards,
+// grants the enabled credits, and returns the quota added to the new user's
+// wallet so the in-memory User stays consistent with the committed balance.
 func applyRegistrationCreditsTx(tx *gorm.DB, userID, inviterID int) (int, error) {
 	granted := 0
 	if common.QuotaForNewUser > 0 {
@@ -515,19 +503,14 @@ func applyRegistrationCreditsTx(tx *gorm.DB, userID, inviterID int) (int, error)
 		}
 		granted += common.QuotaForNewUser
 	}
-	if inviterID == 0 || !operation_setting.IsPaymentComplianceConfirmed() {
-		return granted, nil
-	}
-	if common.QuotaForInvitee > 0 {
+	if inviterID != 0 && operation_setting.IsPaymentComplianceConfirmed() && common.QuotaForInvitee > 0 {
 		if _, err := CreditWalletSourceTx(tx, userID, WalletCreditSourcePromotion, "invitee", "registration", walletCreditReferenceID(userID), common.QuotaForInvitee); err != nil {
 			return 0, err
 		}
 		granted += common.QuotaForInvitee
 	}
-	if common.QuotaForInviter > 0 {
-		if err := inviteUserTx(tx, inviterID, userID); err != nil {
-			return 0, err
-		}
+	if err := inviteUserTx(tx, inviterID, userID); err != nil {
+		return 0, err
 	}
 	return granted, nil
 }
@@ -541,6 +524,7 @@ func (user *User) Insert(inviterId int) error {
 		}
 	}
 	user.Quota = 0
+	user.InviterId = inviterId
 	user.AffCode = common.GetRandomString(4)
 
 	if user.Group == "" {
@@ -604,7 +588,8 @@ func writeRegistrationLogs(userID, inviterID int) {
 
 // InsertWithTx inserts a new user within an existing transaction.
 // This is used for OAuth registration where user creation and binding need to be atomic.
-// Post-creation tasks (sidebar config, logs, inviter rewards) are handled after the transaction commits.
+// Invitation counts and credits are written in the transaction; sidebar config
+// and logs are handled after the transaction commits.
 func (user *User) InsertWithTx(tx *gorm.DB, inviterId int) error {
 	var err error
 	if user.Password != "" {
@@ -614,6 +599,7 @@ func (user *User) InsertWithTx(tx *gorm.DB, inviterId int) error {
 		}
 	}
 	user.Quota = 0
+	user.InviterId = inviterId
 	user.AffCode = common.GetRandomString(4)
 
 	if user.Group == "" {

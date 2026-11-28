@@ -527,15 +527,6 @@ func UpdateOption(c *gin.Context) {
 	})
 }
 
-func CheckDatabaseIntegrity(c *gin.Context) {
-	report := model.CheckDatabaseIntegrity()
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
-		"data":    report,
-	})
-}
-
 var walletLedgerInitMu sync.Mutex
 
 func InitializeWalletLedger(c *gin.Context) {

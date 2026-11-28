@@ -43,7 +43,7 @@ func seedLegacyCompatibilityTables(t *testing.T, db *gorm.DB) {
 		`INSERT INTO user_sessions VALUES (101, 7, 'session-hash', 3, 4102444800, 0, 'preserve')`,
 		`INSERT INTO auth_flows VALUES (202, 'flow-hash', 'oauth', 'provider', 'browser-hash', 7, 3, '{"nonce":"x"}', 4102444800, 0)`,
 		`INSERT INTO user_access_tokens VALUES (303, 7, 'pat-hash', '["self:read"]', 3, 4102444800, 0)`,
-		`INSERT INTO task_plugins VALUES (404, 'example', 'v1', '{}', 'units * 2')`,
+		`INSERT INTO task_plugins VALUES (404, 'example', 'v1', '{"units":{"path":"usage.units","max":1000000}}', 'units * 2')`,
 		`INSERT INTO system_tasks VALUES (505, 'log_cleanup', 'running', 7, 1234, 19)`,
 	} {
 		require.NoError(t, db.Exec(ddl).Error, ddl)
