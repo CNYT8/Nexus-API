@@ -13,7 +13,7 @@
 }
 
 .assistant-message .markdown-body {
-  font-family: Georgia, 'Times New Roman', 'Noto Serif SC', serif;
+  font-family: inherit;
   line-height: 1.75;
 }
 

@@ -1,3 +1,5 @@
+@import '../../shared/nexus-typography.css';
+
 /* ==================== Tailwind CSS 配置 ==================== */
 @layer tailwind-base, semi, tailwind-components, tailwind-utils;
 
@@ -36,10 +38,7 @@ body.sidebar-collapsed {
 }
 
 body {
-  /* 苹果设备优先使用系统字体（SF / 苹方），其他平台保持原有字体顺序 */
-  font-family:
-    -apple-system, BlinkMacSystemFont, 'PingFang SC', Lato, 'Helvetica Neue',
-    Arial, Helvetica, 'Microsoft YaHei', sans-serif;
+  font-family: var(--nexus-font-family);
   color: var(--semi-color-text-0);
   background-color: var(--semi-color-bg-0);
   -webkit-font-smoothing: antialiased;

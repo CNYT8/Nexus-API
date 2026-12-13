@@ -376,7 +376,7 @@ const MessageContent = ({
                   typeof textContent.text === 'string' &&
                   textContent.text.trim() !== '' && (
                     <div
-                      className={`playground-message prose prose-sm prose-gray max-w-none overflow-x-auto text-sm leading-relaxed sm:leading-7 ${message.role === 'user' ? '' : 'assistant-message font-serif'}`}
+                      className={`playground-message prose prose-sm prose-gray max-w-none overflow-x-auto text-sm leading-relaxed sm:leading-7 ${message.role === 'user' ? '' : 'assistant-message'}`}
                     >
                       <MarkdownRenderer
                         content={textContent.text}
@@ -415,7 +415,7 @@ const MessageContent = ({
                 }
 
                 return (
-                  <div className='playground-message assistant-message font-serif prose prose-sm prose-gray max-w-none overflow-x-auto text-sm leading-relaxed sm:leading-7'>
+                  <div className='playground-message assistant-message prose prose-sm prose-gray max-w-none overflow-x-auto text-sm leading-relaxed sm:leading-7'>
                     <MarkdownRenderer
                       content={finalDisplayableFinalContent}
                       className=''
@@ -428,7 +428,7 @@ const MessageContent = ({
             } else {
               return (
                 <div
-                  className={`playground-message prose prose-sm prose-gray max-w-none overflow-x-auto text-sm leading-relaxed sm:leading-7 ${message.role === 'user' ? '' : 'assistant-message font-serif'}`}
+                  className={`playground-message prose prose-sm prose-gray max-w-none overflow-x-auto text-sm leading-relaxed sm:leading-7 ${message.role === 'user' ? '' : 'assistant-message'}`}
                 >
                   <MarkdownRenderer
                     content={message.content}

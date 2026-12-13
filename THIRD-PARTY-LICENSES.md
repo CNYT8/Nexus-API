@@ -3,7 +3,7 @@
 This file summarizes direct third-party dependencies used by distributed builds of this project.
 It is an engineering compliance artifact and should be kept with Docker images, standalone binaries, frontend bundles, and Electron installers.
 
-Scope: direct dependencies from `go.mod`, `web/default/package.json`, `web/classic/package.json`, and `electron/package.json`.
+Scope: direct dependencies from `go.mod`, `web/default/package.json`, `web/classic/package.json`, and `electron/package.json`, plus bundled font assets.
 Transitive dependencies should be audited before a final external release.
 
 ## Dependency Inventory
@@ -66,7 +66,8 @@ Transitive dependencies should be audited before a final external release.
 | backend     | production  | Go        | `gorm.io/gorm`                                        | `v1.25.2`                            | MIT                                                |
 | backend     | production  | Go        | `github.com/expr-lang/expr`                           | `v1.17.8`                            | MIT                                                |
 | web/default | production  | npm       | `@base-ui/react`                                      | `1.4.1`                              | MIT                                                |
-| web/default | production  | npm       | `@fontsource-variable/public-sans`                    | `5.2.7`                              | OFL-1.1                                            |
+| web/shared  | production  | vendored  | [Inter](https://github.com/rsms/inter/tree/v4.1)       | `4.1`                                | OFL-1.1                                            |
+| web/default | production  | npm       | `@fontsource-variable/lora`                          | `5.2.8`                              | OFL-1.1                                            |
 | web/default | production  | npm       | `@hookform/resolvers`                                 | `5.2.2`                              | MIT                                                |
 | web/default | production  | npm       | `@hugeicons/core-free-icons`                          | `4.1.1`                              | MIT                                                |
 | web/default | production  | npm       | `@hugeicons/react`                                    | `1.1.6`                              | MIT                                                |
