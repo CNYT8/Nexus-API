@@ -275,7 +275,9 @@ const MessageContent = ({
 
       {isEditing ? (
         <div className='space-y-2.5'>
-          <span className='text-xs text-gray-500'>{t('Ctrl/⌘ + Enter 保存，Esc 取消')}</span>
+          <span className='text-xs text-gray-500'>
+            {t('Ctrl/⌘ + Enter 保存，Esc 取消')}
+          </span>
           <TextArea
             value={editValue}
             onChange={(value) => onEditValueChange(value)}
@@ -286,7 +288,10 @@ const MessageContent = ({
               if (event.key === 'Escape') {
                 event.preventDefault();
                 onEditCancel();
-              } else if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+              } else if (
+                (event.ctrlKey || event.metaKey) &&
+                event.key === 'Enter'
+              ) {
                 event.preventDefault();
                 if (editValue?.trim()) onEditSave();
               }

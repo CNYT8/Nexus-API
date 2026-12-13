@@ -168,7 +168,9 @@ For commercial licensing, please contact support@quantumnous.com
   opacity: 0.1;
 }
 
-@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+@supports not (
+  (-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))
+) {
   .nexus-frosted-glass-layer {
     background: var(--header-frosted-fallback);
   }
