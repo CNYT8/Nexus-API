@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import React, { useId, useState, useSyncExternalStore } from 'react';
 import CardPro from '../../common/ui/CardPro';
 import LogsTable from './UsageLogsTable';
 import LogsActions from './UsageLogsActions';
@@ -30,9 +30,33 @@ import { useLogsData } from '../../../hooks/usage-logs/useUsageLogsData';
 import { useIsMobile } from '../../../hooks/common/useIsMobile';
 import { createCardProPagination } from '../../../helpers/utils';
 
+const shortLandscapeQuery = '(orientation: landscape) and (max-height: 600px)';
+const subscribeToShortLandscape = (callback) => {
+  const media = window.matchMedia(shortLandscapeQuery);
+  media.addEventListener('change', callback);
+  return () => media.removeEventListener('change', callback);
+};
+const isShortLandscape = () => window.matchMedia(shortLandscapeQuery).matches;
+
 const LogsPage = () => {
   const logsData = useLogsData();
   const isMobile = useIsMobile();
+  const compactHeader = useSyncExternalStore(
+    subscribeToShortLandscape,
+    isShortLandscape,
+    () => false,
+  );
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersId = useId();
+  const filterButtonId = `${filtersId}-toggle`;
+
+  const submitFilters = () => {
+    if (compactHeader) {
+      document.getElementById(filterButtonId)?.focus();
+      setFiltersOpen(false);
+    }
+    return logsData.refresh();
+  };
 
   return (
     <>
@@ -45,8 +69,35 @@ const LogsPage = () => {
       {/* Main Content */}
       <CardPro
         type='type2'
-        statsArea={<LogsActions {...logsData} />}
-        searchArea={<LogsFilters {...logsData} />}
+        className={compactHeader ? '[&_.semi-card-header]:!py-1.5' : undefined}
+        compactHeader={compactHeader}
+        statsArea={
+          <LogsActions
+            {...logsData}
+            compactHeader={compactHeader}
+            filtersId={filtersId}
+            filterButtonId={filterButtonId}
+            filtersOpen={filtersOpen}
+            toggleFilters={() => setFiltersOpen((open) => !open)}
+          />
+        }
+        searchArea={
+          <div
+            id={filtersId}
+            className={
+              compactHeader
+                ? 'max-h-[45dvh] overflow-y-auto overscroll-contain'
+                : undefined
+            }
+            hidden={compactHeader && !filtersOpen}
+          >
+            <LogsFilters
+              {...logsData}
+              compactHeader={compactHeader}
+              onSearch={submitFilters}
+            />
+          </div>
+        }
         paginationArea={createCardProPagination({
           currentPage: logsData.activePage,
           pageSize: logsData.pageSize,

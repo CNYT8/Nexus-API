@@ -135,7 +135,7 @@ export function CompactDateTimeRangePicker({
       </PopoverTrigger>
       <PopoverContent
         align='start'
-        className='w-[min(520px,calc(100vw-2rem))] p-3'
+        className='max-h-(--available-height) w-[min(520px,calc(100vw-2rem))] overflow-y-auto p-3'
       >
         <div className='space-y-3'>
           <div className='grid gap-2 sm:grid-cols-[1fr_auto_1fr] sm:items-end'>
@@ -215,7 +215,12 @@ export function CompactDateTimeRangePicker({
           </div>
 
           <div className='flex justify-end'>
-            <Button size='sm' className='h-8' onClick={applyDraft}>
+            <Button
+              type='button'
+              size='sm'
+              className='h-8'
+              onClick={applyDraft}
+            >
               {t('Confirm')}
             </Button>
           </div>

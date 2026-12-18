@@ -16,13 +16,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Activity, ChevronDown, ChevronRight, Database } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
-import { SectionPageLayout } from '@/components/layout'
-import { EmptyState } from '@/components/empty-state'
 import {
   Card,
   CardContent,
@@ -31,14 +29,13 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
+import { EmptyState } from '@/components/empty-state'
+import { SectionPageLayout } from '@/components/layout'
 import { getModelMonitorAvailability } from './api'
 import type {
   ModelMonitorAvailabilityBucket,
+  ModelMonitorAvailabilityGroup,
+  ModelMonitorAvailabilityModel,
   ModelMonitorStatus,
 } from './types'
 
@@ -86,78 +83,99 @@ function formatRefreshClock(timestamp: number): string {
   return `${padTimePart(date.getHours())}:${padTimePart(date.getMinutes())}`
 }
 
-function getBarStatus(bucket: ModelMonitorAvailabilityBucket): ModelMonitorStatus {
+function getBarStatus(
+  bucket: ModelMonitorAvailabilityBucket
+): ModelMonitorStatus {
   return bucket.has_data ? bucket.status || 'unknown' : 'unknown'
 }
 
-function AvailabilityStrip(props: {
+function AvailabilityStrip({
+  buckets,
+  windowEnd,
+  label,
+  height = 22,
+}: {
   buckets: ModelMonitorAvailabilityBucket[]
   windowEnd: number
+  label: string
   height?: number
 }) {
   const { t } = useTranslation()
-  const height = props.height ?? 22
+  const name = useId()
+  // Keep the selected time (not its index) as the 24-hour window rolls forward.
+  const [selectedStart, setSelectedStart] = useState<number | null>(null)
+  const segments = buckets.map((bucket, index) => {
+    const status = getBarStatus(bucket)
+    const inProgress = index === buckets.length - 1 && bucket.end > windowEnd
+    const end = formatBucketTime(inProgress ? windowEnd : bucket.end)
+    const text = `${formatBucketTime(bucket.start)} – ${end} · ${t(barTextKey[status])}${inProgress ? ` · ${t('In progress')}` : ''}`
+    return { bucket, status, inProgress, text }
+  })
+  const selected = segments.find(({ bucket }) => bucket.start === selectedStart)
+  if (segments.length === 0) return null
+
   return (
-    <div
-      className='flex w-full items-end justify-end gap-[5px]'
-      role='img'
-      aria-label={t(
-        'Rolling 24-hour group availability in 2-hour segments, scored by the scheduling algorithm.'
+    <div className='min-w-0'>
+      <div
+        role='radiogroup'
+        aria-label={`${label} · ${t('Time range')}`}
+        className='overflow-x-auto overscroll-x-contain'
+      >
+        {/* Align on the inner track so its first segment is reachable at scrollLeft=0. */}
+        <div className='flex w-full min-w-min justify-end'>
+          {segments.map(({ bucket, status, inProgress, text }) => (
+            <label
+              key={bucket.start}
+              title={text}
+              className='relative grid h-8 min-w-[24px] max-w-8 flex-1 cursor-pointer place-items-center any-pointer-coarse:h-[44px] any-pointer-coarse:max-w-11'
+            >
+              <input
+                type='radio'
+                name={name}
+                aria-label={text}
+                checked={bucket.start === selectedStart}
+                onFocus={() => setSelectedStart(bucket.start)}
+                onChange={() => setSelectedStart(bucket.start)}
+                className='peer absolute inset-0 size-full cursor-pointer opacity-0'
+              />
+              <span
+                aria-hidden='true'
+                className={cn(
+                  'peer-checked:ring-foreground/60 peer-focus-visible:outline-ring pointer-events-none w-3/5 rounded-[3px] peer-checked:ring-1 peer-checked:ring-offset-1 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2',
+                  barClassName[status]
+                )}
+                style={{
+                  height,
+                  backgroundImage:
+                    inProgress && bucket.has_data
+                      ? inProgressStripe
+                      : undefined,
+                }}
+              />
+            </label>
+          ))}
+        </div>
+      </div>
+      {selected && (
+        <p className='text-muted-foreground mt-1 text-xs wrap-anywhere tabular-nums'>
+          {selected.text}
+        </p>
       )}
-    >
-      {props.buckets.map((bucket, index) => {
-        const status = getBarStatus(bucket)
-        const isInProgress =
-          index === props.buckets.length - 1 && bucket.end > props.windowEnd
-        const displayEnd = isInProgress ? props.windowEnd : bucket.end
-        return (
-          <Tooltip key={bucket.start}>
-            <TooltipTrigger
-              render={
-                <div
-                  className={cn(
-                    'w-2.5 shrink-0 cursor-default rounded-[3px]',
-                    barClassName[status]
-                  )}
-                  style={{
-                    height,
-                    backgroundImage:
-                      isInProgress && bucket.has_data
-                        ? inProgressStripe
-                        : undefined,
-                  }}
-                />
-              }
-            />
-            <TooltipContent>
-              <div className='text-center'>
-                <div>
-                  {formatBucketTime(bucket.start)} –{' '}
-                  {formatBucketTime(displayEnd)}
-                </div>
-                <div>
-                  {t(barTextKey[status])}
-                  {isInProgress ? ` · ${t('In progress')}` : ''}
-                </div>
-              </div>
-            </TooltipContent>
-          </Tooltip>
-        )
-      })}
     </div>
   )
 }
 
 function ModelRow(props: {
-  model: { model_name: string; buckets: ModelMonitorAvailabilityBucket[] }
+  model: ModelMonitorAvailabilityModel
   windowEnd: number
 }) {
   return (
-    <div className='border-border flex flex-col gap-1.5 rounded-lg border p-3'>
-      <span className='truncate font-mono text-[13px]'>
+    <div className='border-border flex min-w-0 flex-col gap-1.5 rounded-lg border p-2 sm:p-3'>
+      <span className='font-mono text-[13px] wrap-anywhere'>
         {props.model.model_name}
       </span>
       <AvailabilityStrip
+        label={props.model.model_name}
         buckets={props.model.buckets}
         windowEnd={props.windowEnd}
         height={15}
@@ -167,54 +185,56 @@ function ModelRow(props: {
 }
 
 function GroupBlock(props: {
-  group: {
-    group: string
-    buckets: ModelMonitorAvailabilityBucket[]
-    models: { model_name: string; buckets: ModelMonitorAvailabilityBucket[] }[]
-  }
+  group: ModelMonitorAvailabilityGroup
   windowEnd: number
   open: boolean
   onToggle: () => void
 }) {
   const { t } = useTranslation()
+  const modelsId = useId()
   return (
-    <div className='border-border border-b last:border-b-0'>
-      <button
-        type='button'
-        className='bg-transparent flex w-full flex-col gap-2 py-3 text-left md:flex-row md:items-center md:gap-4'
-        onClick={props.onToggle}
-      >
-        <div className='text-muted-foreground flex h-6 min-w-0 items-center gap-2 md:w-44 md:shrink-0'>
+    <div className='border-border min-w-0 border-b last:border-b-0'>
+      <div className='grid grid-cols-1 items-center gap-x-3 py-2 @2xl/monitor:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]'>
+        <button
+          type='button'
+          aria-expanded={props.open}
+          aria-controls={modelsId}
+          className='text-muted-foreground hover:text-foreground flex min-h-9 min-w-0 items-center gap-2 rounded-sm text-start any-pointer-coarse:min-h-[44px]'
+          onClick={props.onToggle}
+        >
           {props.open ? (
-            <ChevronDown className='size-4 shrink-0' />
+            <ChevronDown aria-hidden='true' className='size-4 shrink-0' />
           ) : (
-            <ChevronRight className='size-4 shrink-0' />
+            <ChevronRight aria-hidden='true' className='size-4 shrink-0' />
           )}
-          <span className='truncate font-semibold'>{props.group.group}</span>
-        </div>
-        <div className='min-w-0 flex-1'>
-          <AvailabilityStrip
-            buckets={props.group.buckets}
-            windowEnd={props.windowEnd}
-          />
-        </div>
-      </button>
-      {props.open && (
-        <div className='grid gap-1.5 pb-3 pl-6 md:grid-cols-2 md:gap-x-6 md:pl-14'>
-          {props.group.models.map((model) => (
-            <ModelRow
-              key={model.model_name}
-              model={model}
-              windowEnd={props.windowEnd}
-            />
-          ))}
-          {props.group.models.length === 0 && (
-            <span className='text-muted-foreground px-1 py-2 text-sm'>
-              {t('No models in this group')}
-            </span>
-          )}
-        </div>
-      )}
+          <span className='font-semibold wrap-anywhere'>
+            {props.group.group}
+          </span>
+        </button>
+        <AvailabilityStrip
+          label={props.group.group}
+          buckets={props.group.buckets}
+          windowEnd={props.windowEnd}
+        />
+      </div>
+      <div id={modelsId} hidden={!props.open}>
+        {props.open && (
+          <div className='grid grid-cols-1 gap-2 pb-3 @3xl/monitor:grid-cols-2'>
+            {props.group.models.map((model) => (
+              <ModelRow
+                key={model.model_name}
+                model={model}
+                windowEnd={props.windowEnd}
+              />
+            ))}
+            {props.group.models.length === 0 && (
+              <span className='text-muted-foreground px-1 py-2 text-sm'>
+                {t('No models in this group')}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   )
 }
@@ -223,9 +243,9 @@ function LoadingSkeleton() {
   return (
     <div className='space-y-3'>
       <Card>
-        <CardHeader>
-          <Skeleton className='h-5 w-40' />
-          <Skeleton className='h-4 w-72' />
+        <CardHeader className='grid-cols-1'>
+          <Skeleton className='h-5 w-40 max-w-full' />
+          <Skeleton className='h-4 w-72 max-w-full' />
         </CardHeader>
       </Card>
       {Array.from({ length: 4 }).map((_, index) => (
@@ -255,10 +275,9 @@ export function ModelMonitor() {
   const availability = monitorQuery.data?.data
   const windowEnd = availability?.window_end ?? 0
   const [expandedGroups, setExpandedGroups] = useState(() => new Set<string>())
-  const nextRefreshAt =
-    monitorQuery.dataUpdatedAt && availability?.refresh_seconds
-      ? monitorQuery.dataUpdatedAt + availability.refresh_seconds * 1000
-      : Date.now() + 60 * 1000
+  const nextRefreshAt = monitorQuery.dataUpdatedAt
+    ? monitorQuery.dataUpdatedAt + (availability?.refresh_seconds || 60) * 1000
+    : 0
 
   return (
     <SectionPageLayout>
@@ -274,25 +293,28 @@ export function ModelMonitor() {
             bordered
           />
         ) : (
-          <div className='space-y-3 sm:space-y-4'>
+          <div className='min-w-0 space-y-3 sm:space-y-4'>
             <Card>
-              <CardHeader>
-                <CardTitle className='flex items-center gap-2'>
-                  <Activity className='text-muted-foreground size-4' />
+              <CardHeader className='grid-cols-1 px-2.5 sm:px-4'>
+                <CardTitle className='flex items-center gap-2 wrap-anywhere'>
+                  <Activity className='text-muted-foreground size-4 shrink-0' />
                   {t('Group availability')}
                 </CardTitle>
-                <CardDescription>
+                <CardDescription className='wrap-anywhere'>
                   {t(
                     'Rolling 24-hour group availability in 2-hour segments, scored by the scheduling algorithm.'
                   )}
                 </CardDescription>
+                <p className='text-muted-foreground text-xs wrap-anywhere tabular-nums'>
+                  {t('Time range')}:{' '}
+                  {formatBucketTime(availability.window_start)}
+                  {' – '}
+                  {formatBucketTime(windowEnd)}
+                </p>
               </CardHeader>
-              <CardContent className='flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-0'>
+              <CardContent className='flex flex-wrap items-center gap-x-3 gap-y-1.5 px-2.5 sm:px-4'>
                 {legendItems.map((item) => (
-                  <span
-                    key={item.key}
-                    className='flex items-center gap-1.5'
-                  >
+                  <span key={item.key} className='flex items-center gap-1.5'>
                     <span
                       className={cn(
                         'inline-block h-2.5 w-2.5 shrink-0 rounded-[3px]',
@@ -304,15 +326,15 @@ export function ModelMonitor() {
                     </span>
                   </span>
                 ))}
-                <span className='text-muted-foreground ml-auto text-xs'>
-                  {t('每1分钟动态更新数据')} ·{' '}
-                  {t('下次更新时间:')} {formatRefreshClock(nextRefreshAt)}
+                <span className='text-muted-foreground w-full text-xs wrap-anywhere sm:ms-auto sm:w-auto'>
+                  {t('每1分钟动态更新数据')} · {t('下次更新时间:')}{' '}
+                  {formatRefreshClock(nextRefreshAt)}
                 </span>
               </CardContent>
             </Card>
 
             <Card>
-              <CardContent className='flex flex-col pt-0'>
+              <CardContent className='@container/monitor min-w-0 px-1 min-[360px]:px-2.5 sm:px-4'>
                 {availability.groups.map((group) => {
                   const key = String(group.group)
                   return (

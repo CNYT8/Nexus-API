@@ -25,6 +25,12 @@ import { useTranslation } from 'react-i18next'
 import { useIsAdmin } from '@/hooks/use-admin'
 import { Button } from '@/components/ui/button'
 import {
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@/components/ui/popover'
+import {
   Select,
   SelectContent,
   SelectGroup,
@@ -42,8 +48,8 @@ import { buildSearchParams } from '../lib/filter'
 import { buildApiParams, getDefaultTimeRange } from '../lib/utils'
 import type { CommonLogFilters } from '../types'
 import { CommonLogsStats } from './common-logs-stats'
-import { LogExportActions } from './log-export-actions'
 import { CompactDateTimeRangePicker } from './compact-date-time-range-picker'
+import { LogExportActions } from './log-export-actions'
 import {
   LogsFilterField,
   LogsFilterInput,
@@ -161,8 +167,14 @@ export function CommonLogsFilterBar<TData>(
   }, [navigate, queryClient])
 
   const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter') handleApply()
+    (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (
+        e.key === 'Enter' &&
+        !e.nativeEvent.isComposing &&
+        !e.currentTarget.form
+      ) {
+        handleApply()
+      }
     },
     [handleApply]
   )
@@ -197,18 +209,39 @@ export function CommonLogsFilterBar<TData>(
   const logTypeLabel =
     logTypeItems.find((type) => type.value === logType)?.label ?? t('All Types')
 
-  const statsBar = (
+  const renderActions = (compact: boolean) => (
     <div className='flex flex-wrap items-center gap-2'>
-      <CommonLogsStats />
+      {compact ? (
+        <Popover>
+          <PopoverTrigger render={<Button type='button' variant='ghost' />}>
+            {t('Usage')}
+          </PopoverTrigger>
+          <PopoverContent
+            align='start'
+            className='max-h-(--available-height) w-max max-w-[calc(100vw-2rem)] overflow-y-auto'
+          >
+            <PopoverTitle className='sr-only'>{t('Usage')}</PopoverTitle>
+            <CommonLogsStats />
+          </PopoverContent>
+        </Popover>
+      ) : (
+        <CommonLogsStats />
+      )}
       <LogExportActions
+        compact={compact}
         isAdmin={isAdmin}
-        getParams={() => buildApiParams({
-          page: 1,
-          pageSize: 10,
-          searchParams: { ...buildSearchParams(filters, 'common'), type: [logType] },
-          columnFilters: props.table.getState().columnFilters,
-          isAdmin,
-        })}
+        getParams={() =>
+          buildApiParams({
+            page: 1,
+            pageSize: 10,
+            searchParams: {
+              ...buildSearchParams(filters, 'common'),
+              type: [logType],
+            },
+            columnFilters: props.table.getState().columnFilters,
+            isAdmin,
+          })
+        }
       />
       <Tooltip>
         <TooltipTrigger
@@ -344,7 +377,8 @@ export function CommonLogsFilterBar<TData>(
   return (
     <LogsFilterToolbar
       table={props.table}
-      stats={statsBar}
+      compactOnLandscape
+      renderActions={renderActions}
       primaryFilters={
         <>
           {dateRangeFilter}

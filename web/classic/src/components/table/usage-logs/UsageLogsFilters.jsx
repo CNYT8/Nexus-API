@@ -27,28 +27,44 @@ const LogsFilters = ({
   formInitValues,
   setFormApi,
   refresh,
+  onSearch,
   setShowColumnSelector,
   formApi,
   setLogType,
   loading,
   isAdminUser,
+  compactHeader,
   t,
 }) => {
   return (
     <Form
       initValues={formInitValues}
       getFormApi={(api) => setFormApi(api)}
-      onSubmit={refresh}
+      onSubmit={onSearch}
       allowEmpty={true}
       autoComplete='off'
       layout='vertical'
       trigger='change'
       stopValidateWithError={false}
     >
-      <div className='flex flex-col gap-2'>
-        <div className='grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2'>
+      <div
+        className={
+          compactHeader ? 'mt-2 flex flex-col gap-2' : 'flex flex-col gap-2'
+        }
+      >
+        <div
+          className={
+            compactHeader
+              ? 'grid grid-cols-2 gap-2 lg:grid-cols-4'
+              : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2'
+          }
+        >
           {/* 时间选择器 */}
-          <div className='col-span-1 lg:col-span-2'>
+          <div
+            className={
+              compactHeader ? 'col-span-2' : 'col-span-1 lg:col-span-2'
+            }
+          >
             <Form.DatePicker
               field='dateRange'
               className='w-full'
@@ -125,9 +141,15 @@ const LogsFilters = ({
         </div>
 
         {/* 操作按钮区域 */}
-        <div className='flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3'>
+        <div
+          className={
+            compactHeader
+              ? 'flex flex-wrap items-center justify-between gap-2'
+              : 'flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3'
+          }
+        >
           {/* 日志类型选择器 */}
-          <div className='w-full sm:w-auto'>
+          <div className={compactHeader ? '' : 'w-full sm:w-auto'}>
             <Form.Select
               field='logType'
               placeholder={t('日志类型')}
@@ -152,7 +174,9 @@ const LogsFilters = ({
             </Form.Select>
           </div>
 
-          <div className='flex gap-2 w-full sm:w-auto justify-end'>
+          <div
+            className={`flex justify-end gap-2 ${compactHeader ? '' : 'w-full sm:w-auto'}`}
+          >
             <Button
               type='tertiary'
               htmlType='submit'

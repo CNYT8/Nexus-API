@@ -51,6 +51,8 @@ const CardPro = ({
   tabsArea,
   actionsArea,
   searchArea,
+  // 调用方在紧凑工具栏中自行控制搜索区的可见性。
+  compactHeader = false,
   paginationArea, // 新增分页区域
   // 卡片属性
   shadows = '',
@@ -62,6 +64,7 @@ const CardPro = ({
   ...props
 }) => {
   const isMobile = useIsMobile();
+  const showMobileDisclosure = isMobile && !compactHeader;
   const [showMobileActions, setShowMobileActions] = useState(false);
 
   const toggleMobileActions = () => {
@@ -74,6 +77,10 @@ const CardPro = ({
     const hasContent =
       statsArea || descriptionArea || tabsArea || actionsArea || searchArea;
     if (!hasContent) return null;
+    const showHeaderDivider =
+      !compactHeader &&
+      (((type === 'type1' || type === 'type3') && descriptionArea) ||
+        (type === 'type2' && statsArea));
 
     return (
       <div className='flex flex-col w-full'>
@@ -86,16 +93,13 @@ const CardPro = ({
         )}
 
         {/* 第一个分隔线 - 在描述信息或统计信息后面 */}
-        {((type === 'type1' || type === 'type3') && descriptionArea) ||
-        (type === 'type2' && statsArea) ? (
-          <Divider margin='12px' />
-        ) : null}
+        {showHeaderDivider ? <Divider margin='12px' /> : null}
 
         {/* 类型切换/标签区域 - 主要用于type3 */}
         {type === 'type3' && tabsArea && <>{tabsArea}</>}
 
         {/* 移动端操作切换按钮 */}
-        {isMobile && hasMobileHideableContent && (
+        {showMobileDisclosure && hasMobileHideableContent && (
           <>
             <div className='w-full mb-2'>
               <Button
@@ -114,7 +118,7 @@ const CardPro = ({
 
         {/* 操作按钮和搜索表单的容器 */}
         <div
-          className={`flex flex-col gap-2 ${isMobile && !showMobileActions ? 'hidden' : ''}`}
+          className={`flex flex-col gap-2 ${showMobileDisclosure && !showMobileActions ? 'hidden' : ''}`}
         >
           {/* 操作按钮区域 - 用于type1和type3 */}
           {(type === 'type1' || type === 'type3') &&
@@ -181,6 +185,7 @@ CardPro.propTypes = {
   style: PropTypes.object,
   shadows: PropTypes.oneOfType([PropTypes.string, PropTypes.bool]),
   bordered: PropTypes.bool,
+  compactHeader: PropTypes.bool,
   // 内容区域
   statsArea: PropTypes.node,
   descriptionArea: PropTypes.node,

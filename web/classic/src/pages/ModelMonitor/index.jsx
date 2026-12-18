@@ -17,16 +17,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  Card,
-  Collapsible,
-  Empty,
-  Skeleton,
-  Tooltip,
-  Typography,
-} from '@douyinfe/semi-ui';
+import { Card, Empty, Skeleton, Typography } from '@douyinfe/semi-ui';
 import { IconChevronDown, IconChevronRight } from '@douyinfe/semi-icons';
 import {
   IllustrationNoResult,
@@ -34,6 +27,7 @@ import {
 } from '@douyinfe/semi-illustrations';
 import { API, showError } from '../../helpers';
 import CardPro from '../../components/common/ui/CardPro';
+import './index.css';
 
 const { Text } = Typography;
 
@@ -81,60 +75,80 @@ const formatRefreshClock = (timestamp) => {
 const getBarStatus = (bucket) =>
   bucket?.has_data ? bucket.status || 'unknown' : 'unknown';
 
-const AvailabilityStrip = ({ buckets, windowEnd, height = 22, t }) => (
-  <div
-    className='flex w-full items-end justify-end gap-[5px]'
-    role='img'
-    aria-label={t('滚动24小时分组可用性，每2小时一个时段，按智能调度算法计算。')}
-  >
-    {(buckets || []).map((bucket, index) => {
-      const status = getBarStatus(bucket);
-      const isInProgress =
-        index === (buckets || []).length - 1 && bucket.end > windowEnd;
-      const displayEnd = isInProgress ? windowEnd : bucket.end;
-      return (
-        <Tooltip
-          key={bucket.start}
-          showArrow
-          content={
-            <div className='text-center'>
-              <div>
-                {formatBucketTime(bucket.start)} –{' '}
-                {formatBucketTime(displayEnd)}
-              </div>
-              <div>
-                {t(STATUS_BAR_TEXT[status])}
-                {isInProgress ? ` · ${t('进行中')}` : ''}
-              </div>
-            </div>
-          }
+const formatTimeRange = (start, end) =>
+  `${formatBucketTime(start)} – ${formatBucketTime(end)}`;
+
+const AvailabilityStrip = ({ buckets, windowEnd, name, height, t }) => {
+  const radioName = useId();
+  const [selectedStart, setSelectedStart] = useState(null);
+  const slots = (buckets || []).map((bucket, index) => {
+    const status = getBarStatus(bucket);
+    const isInProgress = index === buckets.length - 1 && bucket.end > windowEnd;
+    const range = formatTimeRange(
+      bucket.start,
+      isInProgress ? windowEnd : bucket.end,
+    );
+    return {
+      start: bucket.start,
+      color: STATUS_BAR_COLOR[status],
+      striped: isInProgress && bucket.has_data,
+      label: `${range} · ${t(STATUS_BAR_TEXT[status])}${isInProgress ? ` · ${t('进行中')}` : ''}`,
+    };
+  });
+  const selected = slots.find((slot) => slot.start === selectedStart);
+
+  if (!slots.length) return null;
+  return (
+    <div className='model-monitor__strip min-w-0'>
+      <div className='model-monitor__strip-scroll'>
+        <div
+          className='model-monitor__slots'
+          role='radiogroup'
+          aria-label={`${name} · ${t('时间范围')}`}
         >
-          <div
-            className='w-2.5 shrink-0 cursor-default rounded-[3px]'
-            style={{
-              height,
-              backgroundColor: STATUS_BAR_COLOR[status],
-              backgroundImage:
-                isInProgress && bucket.has_data
-                  ? 'repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.25) 0 3px, transparent 3px 6px)'
-                  : undefined,
-            }}
-          />
-        </Tooltip>
-      );
-    })}
-  </div>
-);
+          {slots.map((slot) => (
+            <label
+              key={slot.start}
+              className='model-monitor__slot'
+              title={slot.label}
+            >
+              <input
+                type='radio'
+                name={radioName}
+                aria-label={slot.label}
+                checked={slot.start === selectedStart}
+                onFocus={() => setSelectedStart(slot.start)}
+                onChange={() => setSelectedStart(slot.start)}
+              />
+              <span
+                aria-hidden='true'
+                className='model-monitor__bar'
+                style={{
+                  height,
+                  backgroundColor: slot.color,
+                  backgroundImage: slot.striped
+                    ? 'repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.25) 0 3px, transparent 3px 6px)'
+                    : undefined,
+                }}
+              />
+            </label>
+          ))}
+        </div>
+      </div>
+      {selected && (
+        <p className='m-0 text-right text-xs tabular-nums text-semi-color-text-1'>
+          {selected.label}
+        </p>
+      )}
+    </div>
+  );
+};
 
 const ModelRow = ({ model, windowEnd, t }) => (
-  <div
-    className='flex flex-col gap-1.5 rounded-md border px-3 py-2'
-    style={{ borderColor: 'var(--semi-color-border)' }}
-  >
-    <span className='truncate font-mono text-[13px]'>
-      {model.model_name}
-    </span>
+  <div className='flex min-w-0 flex-col gap-1 rounded-md border border-semi-color-border px-2 py-2'>
+    <span className='font-mono text-[13px]'>{model.model_name}</span>
     <AvailabilityStrip
+      name={model.model_name}
       buckets={model.buckets}
       windowEnd={windowEnd}
       height={15}
@@ -143,53 +157,57 @@ const ModelRow = ({ model, windowEnd, t }) => (
   </div>
 );
 
-const GroupBlock = ({ group, windowEnd, open, onToggle, t }) => (
-  <div
-    className='border-b last:border-b-0'
-    style={{ borderColor: 'var(--semi-color-border)' }}
-  >
-    <button
-      type='button'
-      className='w-full bg-transparent px-0 py-3 text-left'
-      style={{ color: 'inherit' }}
-      onClick={onToggle}
-    >
-      <div className='flex flex-col gap-2 md:flex-row md:items-center md:gap-4'>
-        <div className='flex min-w-0 items-center gap-2 md:w-44 md:shrink-0'>
+const GroupBlock = ({ group, windowEnd, open, onToggle, t }) => {
+  const modelsId = useId();
+  return (
+    <div className='min-w-0 border-b border-semi-color-border last:border-b-0'>
+      <div className='model-monitor__group-heading'>
+        <button
+          type='button'
+          className='model-monitor__toggle flex min-w-0 items-center gap-2 bg-transparent text-left'
+          aria-expanded={open}
+          aria-controls={modelsId}
+          onClick={onToggle}
+        >
           <span
-            className='flex shrink-0 items-center'
-            style={{ color: 'var(--semi-color-text-2)', height: '22px' }}
+            aria-hidden='true'
+            className='flex shrink-0 text-semi-color-text-2'
           >
-            {open ? <IconChevronDown size='small' /> : <IconChevronRight size='small' />}
+            {open ? (
+              <IconChevronDown size='small' />
+            ) : (
+              <IconChevronRight size='small' />
+            )}
           </span>
-          <Text strong className='truncate leading-[22px]'>
+          <Text strong className='min-w-0'>
             {group.group}
           </Text>
-        </div>
-        <div className='min-w-0 flex-1'>
-          <AvailabilityStrip
-            buckets={group.buckets}
-            windowEnd={windowEnd}
-            height={18}
-            t={t}
-          />
-        </div>
+        </button>
+        <AvailabilityStrip
+          name={group.group}
+          buckets={group.buckets}
+          windowEnd={windowEnd}
+          height={18}
+          t={t}
+        />
       </div>
-    </button>
-    <Collapsible isOpen={open} keepDOM>
-      <div className='grid gap-1.5 pb-3 pl-6 md:grid-cols-2 md:gap-x-6 md:pl-14'>
-        {(group.models || []).map((model) => (
-          <ModelRow
-            key={model.model_name}
-            model={model}
-            windowEnd={windowEnd}
-            t={t}
-          />
-        ))}
+      <div id={modelsId} hidden={!open}>
+        {open && (
+          <div className='model-monitor__models'>
+            {(group.models || []).map((model) => (
+              <ModelRow
+                key={model.model_name}
+                model={model}
+                windowEnd={windowEnd}
+                t={t}
+              />
+            ))}
+          </div>
+        )}
       </div>
-    </Collapsible>
-  </div>
-);
+    </div>
+  );
+};
 
 const ModelMonitor = () => {
   const { t } = useTranslation();
@@ -211,9 +229,7 @@ const ModelMonitor = () => {
           return;
         }
         setAvailability(data);
-        setNextRefreshAt(
-          Date.now() + (data?.refresh_seconds || 60) * 1000,
-        );
+        setNextRefreshAt(Date.now() + (data?.refresh_seconds || 60) * 1000);
       } catch (error) {
         showError(t('加载失败'));
       } finally {
@@ -244,29 +260,26 @@ const ModelMonitor = () => {
     });
   };
 
+  const windowEnd = availability?.window_end || 0;
   const headerArea = availability && (
-    <div className='flex flex-col gap-2.5'>
-      <div className='flex flex-col gap-2 md:flex-row md:items-center md:justify-between'>
-        <div className='min-w-0'>
+    <div className='flex min-w-0 flex-col gap-2'>
+      <div className='flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1'>
+        <div className='min-w-0 flex-[1_1_18rem]'>
           <Text strong>{t('模型监控')}</Text>
           <div>
             <Text type='secondary' size='small'>
-              {t(
-                '滚动24小时分组可用性，每2小时一个时段，按智能调度算法计算。',
-              )}
+              {t('滚动24小时分组可用性，每2小时一个时段，按智能调度算法计算。')}
             </Text>
           </div>
         </div>
-        <Text type='tertiary' size='small' className='whitespace-nowrap'>
-          {t('每1分钟动态更新数据')}
-          <span
-            className='ml-1 inline-block align-baseline'
-            style={{ fontSize: 11, opacity: 0.72 }}
-          >
-            {t('下次更新时间:')} {formatRefreshClock(nextRefreshAt)}
-          </span>
+        <Text type='secondary' size='small' className='min-w-0'>
+          {t('每1分钟动态更新数据')} · {t('下次更新时间:')}{' '}
+          {formatRefreshClock(nextRefreshAt)}
         </Text>
       </div>
+      <Text type='secondary' size='small' className='tabular-nums'>
+        {t('时间范围')}: {formatTimeRange(availability.window_start, windowEnd)}
+      </Text>
       <div className='flex flex-wrap items-center gap-x-4 gap-y-1.5'>
         {LEGEND_ITEMS.map((item) => (
           <span key={item.label} className='flex items-center gap-1.5'>
@@ -283,29 +296,30 @@ const ModelMonitor = () => {
     </div>
   );
 
-  const windowEnd = useMemo(
-    () => availability?.window_end || 0,
-    [availability],
-  );
-
   if (loading) {
     return (
-      <div className='mt-[60px] px-2'>
-        <Card className='!rounded-2xl'>
+      <div className='model-monitor'>
+        <Card className='model-monitor__placeholder !rounded-2xl'>
           <Skeleton active placeholder={<Skeleton.Paragraph rows={8} />} />
         </Card>
       </div>
     );
   }
 
-  if (!availability || !availability.groups || availability.groups.length === 0) {
+  if (
+    !availability ||
+    !availability.groups ||
+    availability.groups.length === 0
+  ) {
     return (
-      <div className='mt-[60px] px-2'>
-        <Card className='!rounded-2xl'>
+      <div className='model-monitor'>
+        <Card className='model-monitor__placeholder !rounded-2xl'>
           <Empty
-            image={<IllustrationNoResult style={{ width: 150, height: 150 }} />}
+            image={
+              <IllustrationNoResult className='model-monitor__illustration' />
+            }
             darkModeImage={
-              <IllustrationNoResultDark style={{ width: 150, height: 150 }} />
+              <IllustrationNoResultDark className='model-monitor__illustration' />
             }
             description={t('暂无模型监控数据')}
           />
@@ -315,13 +329,10 @@ const ModelMonitor = () => {
   }
 
   return (
-    <div className='mt-[60px] px-2'>
+    <div className='model-monitor'>
       <CardPro type='type2' t={t}>
-        <div className='flex flex-col'>
-          <div
-            className='border-b pb-3'
-            style={{ borderColor: 'var(--semi-color-border)' }}
-          >
+        <div className='flex min-w-0 flex-col'>
+          <div className='min-w-0 border-b border-semi-color-border pb-3'>
             {headerArea}
           </div>
           {availability.groups.map((group) => {
