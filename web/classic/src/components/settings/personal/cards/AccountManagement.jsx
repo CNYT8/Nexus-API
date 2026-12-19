@@ -52,7 +52,7 @@ import {
   getOAuthProviderIcon,
 } from '../../../../helpers';
 import TwoFASetting from '../components/TwoFASetting';
-import SecurityManagement from '../security/SecurityManagement';
+import SecurityManagement from '../security/SecurityManagement.jsx';
 
 const AccountManagement = ({
   t,
