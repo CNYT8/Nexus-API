@@ -210,7 +210,9 @@ function matchesModelGroupRule(normalized, rule) {
 }
 
 export function getModelGroupIcon(groupName, size = 14) {
-  const normalized = String(groupName || '').trim().toLowerCase();
+  const normalized = String(groupName || '')
+    .trim()
+    .toLowerCase();
   if (!normalized || normalized === 'all' || normalized === 'auto') {
     return null;
   }
