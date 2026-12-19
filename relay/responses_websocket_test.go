@@ -269,7 +269,8 @@ func TestResponsesWSUsageInterruptedIsConservative(t *testing.T) {
 func TestResponsesWSOutputPolicyPreservesMetering(t *testing.T) {
 	c, info := responsesWSTestContext()
 	info.ThinkingProcessStrip = true
-	output := responsesWSOutput{context: c, info: info}
+	output := newResponsesWSOutput(c, info)
+	defer output.matchers.Close()
 	usage := newResponsesWSUsage(info)
 	data := `{"type":"response.completed","response":{"usage":{"input_tokens":2,"output_tokens":5},"output":[{"type":"reasoning","summary":[{"type":"summary_text","text":"secret reasoning"}]},{"type":"message","content":[{"type":"output_text","text":"visible answer"}]}]}}`
 	responsesWSTestObserve(t, c, usage, data)
@@ -284,7 +285,8 @@ func TestResponsesWSOutputPolicyPreservesMetering(t *testing.T) {
 
 	c, info = responsesWSTestContext()
 	info.OutputSensitiveConfig = setting.OutputSensitiveConfig{Enabled: true, Action: "error", MatchPercent: 100, Patterns: []string{"blocked"}}
-	output = responsesWSOutput{context: c, info: info}
+	output = newResponsesWSOutput(c, info)
+	defer output.matchers.Close()
 	_, err = output.filter([]byte(`{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"bloc"}`))
 	require.NoError(t, err)
 	frames, err = output.filter([]byte(`{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"ked"}`))

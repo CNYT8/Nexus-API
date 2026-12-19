@@ -33,6 +33,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
+      CGO_ENABLED: '1'
       GOMAXPROCS: '2'
       GOFLAGS: '-p=2'
       NODE_OPTIONS: '--max-old-space-size=4096'
@@ -132,6 +133,11 @@ jobs:
           bun run build
           test -s dist/index.html
 
+      - name: Build and test Rust engine for cgo
+        uses: ./.github/actions/build-native
+        with:
+          test: 'true'
+
       - name: Go vet
         run: go vet ./...
 
@@ -144,4 +150,4 @@ jobs:
         run: go test -p 2 -count=1 -timeout=15m ./...
 
       - name: Ensure dependency manifests stayed frozen
-        run: git diff --exit-code -- go.mod go.sum web/package.json web/bun.lock web/default/package.json web/classic/package.json
+        run: git diff --exit-code -- native/nexus-core/Cargo.toml native/nexus-core/Cargo.lock go.mod go.sum web/package.json web/bun.lock web/default/package.json web/classic/package.json

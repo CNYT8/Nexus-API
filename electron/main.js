@@ -244,8 +244,8 @@ function startServer() {
       // 只需要等待前端开发服务器就绪
       console.log('Development mode: skipping server startup');
       console.log('Please make sure you have started:');
-      console.log('  1. Go backend: go run main.go (port 3000)');
-      console.log('  2. Frontend dev server: cd web && bun dev (port 5173)');
+      console.log('  1. Backend: make start-backend (port 3000)');
+      console.log('  2. Frontend dev servers: make dev-web (port 5173/5174)');
       console.log('');
       console.log('Checking if servers are running...');
       
@@ -258,7 +258,7 @@ function startServer() {
         .catch((err) => {
           console.error(`✗ Cannot connect to frontend dev server on port ${DEV_FRONTEND_PORT}`);
           console.error('Please make sure the frontend dev server is running:');
-          console.error('  cd web && bun dev');
+          console.error('  make dev-web');
           reject(err);
         });
       return;

@@ -4,52 +4,39 @@ This directory contains the Electron wrapper for New API, providing a native des
 
 ## Prerequisites
 
-### 1. Go Binary (Required)
-The Electron app requires the compiled Go binary to function. You have two options:
+### Backend binary
 
-**Option A: Use existing binary (without Go installed)**
-```bash
-# If you have a pre-built binary (e.g., new-api-macos)
-cp ../new-api-macos ../new-api
-```
+Place a release binary for this OS and architecture in the repository root as `new-api` (`new-api.exe` on Windows), or run `make build-backend` there. Source builds require Go, Bun, Bash, GNU Make, a C compiler and Rust 1.88.0 via rustup. On Windows x64 use MINGW64 (MSVCRT) with `x86_64-pc-windows-gnu`.
 
-**Option B: Build from source (requires Go)**
-TODO
+### Electron dependencies
 
-### 3. Electron Dependencies
 ```bash
 cd electron
-npm install
+npm ci
 ```
 
 ## Development
 
-Run the app in development mode:
+Start the backend and frontend development servers from the repository root (`make start-backend` and `make dev-web`), then in another terminal:
+
 ```bash
-npm start
+cd electron
+npm run dev-app
 ```
 
-This will:
-- Start the Go backend on port 3000
-- Open an Electron window with DevTools enabled
-- Create a system tray icon (menu bar on macOS)
-- Store database in `../data/new-api.db`
+Development mode connects to the existing servers. To run the wrapper with a compiled backend instead, use `npm run start-app`.
 
 ## Building for Production
 
 ### Quick Build
+
+To build both frontends, the native backend, and the installer for the current host, run from the repository root:
+
 ```bash
-# Ensure Go binary exists in parent directory
-ls ../new-api  # Should exist
-
-# Build for current platform
-npm run build
-
-# Platform-specific builds
-npm run build:mac    # Creates .dmg and .zip
-npm run build:win    # Creates .exe installer
-npm run build:linux  # Creates .AppImage and .deb
+bash electron/build.sh
 ```
+
+To **package an existing matching backend** without rebuilding it, run `npm ci` then `npm run build` in this directory.
 
 ### Build Output
 - Built applications are in `electron/dist/`

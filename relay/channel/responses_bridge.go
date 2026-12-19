@@ -97,8 +97,7 @@ func WriteResponsesBridge(c *gin.Context, resp *http.Response, info *relaycommon
 		return ResponsesBridgeError(err)
 	}
 	if !info.ThinkingProcessStrip {
-		matcher := relaycommon.NewOutputSensitiveMatcherForConfig(info.OutputSensitiveConfig)
-		cleaned, matched, _, err := relaycommon.SanitizeOutputSensitiveJSONWithThinkingPolicy(data, matcher, false)
+		cleaned, matched, _, err := relaycommon.SanitizeOutputSensitiveJSONForConfig(data, info.OutputSensitiveConfig, false)
 		if err != nil {
 			return ResponsesBridgeError(err)
 		}

@@ -1,0 +1,130 @@
+.usage-logs-table-region {
+  width: 100%;
+  min-width: 0;
+}
+
+.usage-log-details-grid {
+  --usage-log-detail-label-width: 8.5rem;
+
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0.75rem 1rem;
+  white-space: normal;
+}
+
+.usage-log-detail-item {
+  display: grid;
+  grid-template-columns: var(--usage-log-detail-label-width) minmax(0, 1fr);
+  align-items: start;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.25rem 0;
+  border-bottom: 1px dashed var(--semi-color-border);
+}
+
+.usage-log-detail-item--wide {
+  grid-column: 1 / -1;
+}
+
+.usage-log-detail-label {
+  min-width: 0;
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.usage-log-detail-value {
+  min-width: 0;
+  margin: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.usage-log-detail-value > * {
+  max-width: 100%;
+}
+
+@media (max-width: 767px) {
+  .usage-log-details-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+    padding: 0.5rem 0;
+  }
+
+  .usage-log-detail-item--wide {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+  }
+}
+
+.usage-logs-semi-table
+  .semi-table
+  > .semi-table-tbody
+  > .semi-table-row-expand
+  > .semi-table-row-cell {
+  padding-inline: 0;
+  overflow: visible;
+}
+
+.usage-logs-semi-table
+  .semi-table
+  > .semi-table-tbody
+  > .semi-table-row-expand
+  > .semi-table-row-cell
+  > .semi-table-expand-inner {
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  padding-inline: 1rem;
+}
+
+@supports (width: 1cqw) {
+  .usage-logs-semi-table
+    .semi-table
+    > .semi-table-tbody
+    > .semi-table-row-expand
+    > .semi-table-row-cell
+    > .semi-table-expand-inner {
+    /* Semi sets an inline width equal to the full table when columns are fixed. */
+    width: 100cqw !important;
+    max-width: 100cqw;
+  }
+}
+
+@supports not (width: 1cqw) {
+  .usage-logs-semi-table
+    .semi-table
+    > .semi-table-tbody
+    > .semi-table-row-expand
+    > .semi-table-row-cell
+    > .semi-table-expand-inner {
+    width: var(--usage-logs-detail-width, 100%) !important;
+    max-width: var(--usage-logs-detail-width, 100%);
+  }
+}
+
+@supports (container-type: inline-size) {
+  .usage-logs-semi-table .semi-table-body {
+    container-type: inline-size;
+    container-name: usage-logs-table-body;
+  }
+
+  @container usage-logs-table-body (min-width: 40rem) {
+    .usage-logs-table-region .usage-log-details-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 1.25rem;
+    }
+
+    .usage-logs-table-region .usage-log-detail-item--wide {
+      grid-column: 1 / -1;
+    }
+  }
+}

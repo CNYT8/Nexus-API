@@ -150,10 +150,8 @@ func ollamaStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 	var responseId = common.GetUUID()
 	var created = time.Now().Unix()
 	var toolCallIndex int
-	var outputSensitiveMatchers map[string]*relaycommon.OutputSensitiveMatcher
-	if info.OutputSensitiveConfig.Enabled && len(info.OutputSensitiveConfig.Patterns) > 0 {
-		outputSensitiveMatchers = make(map[string]*relaycommon.OutputSensitiveMatcher)
-	}
+	outputSensitiveMatchers := relaycommon.NewOutputSensitiveStreams(info.OutputSensitiveConfig)
+	defer outputSensitiveMatchers.Close()
 	start := helper.GenerateStartEmptyResponse(responseId, created, model, nil)
 	if data, err := common.Marshal(start); err == nil {
 		_ = helper.StringData(c, string(data))
@@ -188,12 +186,7 @@ func ollamaStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 				if info.ThinkingProcessStrip && fragment.HiddenThinking {
 					continue
 				}
-				matcher := outputSensitiveMatchers[fragment.Path]
-				if matcher == nil {
-					matcher = relaycommon.NewOutputSensitiveMatcherForConfig(info.OutputSensitiveConfig)
-					outputSensitiveMatchers[fragment.Path] = matcher
-				}
-				if hit, _ := matcher.Scan(fragment.Text); hit {
+				if outputSensitiveMatchers.Scan(fragment) {
 					matched = true
 					break
 				}
@@ -392,6 +385,7 @@ func ollamaChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.R
 		return nil, types.NewOpenAIError(err, types.ErrorCodeJsonMarshalFailed, http.StatusInternalServerError)
 	}
 	if matcher := relaycommon.NewOutputSensitiveMatcherForConfig(info.OutputSensitiveConfig); matcher != nil {
+		defer matcher.Close()
 		cleaned, matched, _, scanErr := relaycommon.SanitizeOutputSensitiveJSONWithThinkingPolicy(out, matcher, info.ThinkingProcessStrip)
 		if scanErr != nil {
 			return nil, types.NewOpenAIError(scanErr, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)

@@ -185,20 +185,17 @@ func responsesWSOutputTokenText(outputs []gjson.Result) string {
 }
 
 type responsesWSOutput struct {
-	context     *gin.Context
-	info        *relaycommon.RelayInfo
-	thinking    relaycommon.ThinkingResponseFilter
-	matchers    map[string]*relaycommon.OutputSensitiveMatcher
-	initialized bool
+	context  *gin.Context
+	info     *relaycommon.RelayInfo
+	thinking relaycommon.ThinkingResponseFilter
+	matchers *relaycommon.OutputSensitiveStreams
+}
+
+func newResponsesWSOutput(c *gin.Context, info *relaycommon.RelayInfo) responsesWSOutput {
+	return responsesWSOutput{context: c, info: info, matchers: relaycommon.NewOutputSensitiveStreams(info.OutputSensitiveConfig)}
 }
 
 func (o *responsesWSOutput) filter(data []byte) ([]responsesWSMessage, error) {
-	if !o.initialized {
-		o.initialized = true
-		if relaycommon.NewOutputSensitiveMatcherForConfig(o.info.OutputSensitiveConfig) != nil {
-			o.matchers = make(map[string]*relaycommon.OutputSensitiveMatcher)
-		}
-	}
 	events := []*relaycommon.ThinkingResponseEvent{{Data: data}}
 	if o.info.ThinkingProcessStrip {
 		var err error
@@ -215,12 +212,7 @@ func (o *responsesWSOutput) filter(data []byte) ([]responsesWSMessage, error) {
 				fragments = relaycommon.VisibleOutputSensitiveTextFragments(string(event.Data))
 			}
 			for _, fragment := range fragments {
-				matcher := o.matchers[fragment.Path]
-				if matcher == nil {
-					matcher = relaycommon.NewOutputSensitiveMatcherForConfig(o.info.OutputSensitiveConfig)
-					o.matchers[fragment.Path] = matcher
-				}
-				if hit, _ := matcher.Scan(fragment.Text); hit {
+				if o.matchers.Scan(fragment) {
 					common.SetContextKey(o.context, constant.ContextKeyAdminRejectReason, "output_sensitive")
 					o.info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonOutputSensitive, relaycommon.OutputSensitiveError())
 					if o.info.OutputSensitiveConfig.Action == "error" {

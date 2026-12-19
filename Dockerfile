@@ -25,12 +25,15 @@ COPY ./web/shared ./shared
 COPY ./VERSION /build/VERSION
 RUN cd classic && VITE_REACT_APP_VERSION=$(cat /build/VERSION) bun run build
 
-FROM golang:1.26.10-alpine@sha256:9ce231b28998b32e116927c61aa5c406183061d4f3f2d61b292c88e7f6bdf7ca AS builder2
-ENV GO111MODULE=on CGO_ENABLED=0
+# Each stage runs on the image's target platform; Rust, cgo and runtime share glibc.
+FROM rust:1.88.0-bookworm@sha256:af306cfa71d987911a781c37b59d7d67d934f49684058f96cf72079c3626bfe0 AS native
+WORKDIR /build
+COPY native/nexus-core ./native/nexus-core
+COPY bin/build-native.sh ./bin/
+RUN bash bin/build-native.sh
 
-ARG TARGETOS
-ARG TARGETARCH
-ENV GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64}
+FROM golang:1.26.10-bookworm@sha256:5de7c99eb78ca5e515a4c340235d0955ec5964a5071c492c15503d7c267da473 AS builder2
+ENV GO111MODULE=on CGO_ENABLED=1
 ENV GOEXPERIMENT=greenteagc
 
 WORKDIR /build
@@ -39,6 +42,8 @@ ADD go.mod go.sum ./
 RUN go mod download
 
 COPY . .
+COPY --from=native /build/native/nexus-core/target/release/libnexus_core.a ./native/nexus-core/target/release/
+COPY --from=native /build/native/nexuscore/archive_id.h ./native/nexuscore/
 COPY --from=builder /build/web/default/dist ./web/default/dist
 COPY --from=builder-classic /build/web/classic/dist ./web/classic/dist
 RUN go build -pgo="$(go list -m -f '{{.Dir}}' github.com/Calcium-Ion/moejs)/default.pgo" -ldflags "-s -w -X 'github.com/QuantumNous/new-api/common.Version=$(cat VERSION)'" -o new-api

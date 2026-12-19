@@ -274,7 +274,7 @@ export function DynamicPricingBreakdown({
                   <div className='mb-1.5 flex flex-wrap items-center gap-1.5'>
                     <Badge
                       variant='secondary'
-                      className='bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300'
+                      className='h-auto min-h-5 max-w-full bg-blue-100 wrap-anywhere whitespace-normal text-blue-700 dark:bg-blue-500/20 dark:text-blue-300'
                     >
                       {tier.label || t('Default')}
                     </Badge>

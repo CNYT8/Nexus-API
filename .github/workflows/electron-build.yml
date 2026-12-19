@@ -16,7 +16,7 @@ jobs:
     env:
       GOMAXPROCS: '2'
       GOFLAGS: '-p=2'
-      CGO_ENABLED: '0'
+      CGO_ENABLED: '1'
     strategy:
       matrix:
         os: [macos-latest, windows-latest, ubuntu-latest]
@@ -72,17 +72,20 @@ jobs:
           test -s web/default/dist/index.html
           test -s web/classic/dist/index.html
 
-      - name: Build Go binary (macOS/Linux)
-        if: runner.os != 'Windows'
-        run: |
-          go mod download
-          go build -ldflags "-s -w -X github.com/QuantumNous/new-api/common.Version=$NEXUS_VERSION" -o new-api
+      - name: Build native Rust engine for cgo
+        uses: ./.github/actions/build-native
 
-      - name: Build Go binary (Windows)
-        if: runner.os == 'Windows'
+      - name: Build host backend for Electron
         run: |
           go mod download
-          go build -ldflags "-s -w -X github.com/QuantumNous/new-api/common.Version=$NEXUS_VERSION" -o new-api.exe
+          ldflags="-s -w -X github.com/QuantumNous/new-api/common.Version=$NEXUS_VERSION"
+          if [[ $RUNNER_OS != macOS ]]; then
+            ldflags+=' -linkmode external -extldflags=-static'
+          fi
+          file="new-api$(go env GOEXE | tr -d '\r')"
+          go build -ldflags "$ldflags" -o "$file" .
+          version=$(env -u VERSION "./$file" --version | tr -d '\r')
+          [[ $version == "$NEXUS_VERSION" ]]
 
       - name: Install frozen Electron dependencies
         working-directory: electron
@@ -107,7 +110,7 @@ jobs:
         run: npm run build:linux -- --publish never --config.extraMetadata.version="${NEXUS_VERSION#v}"
 
       - name: Ensure dependency manifests stayed frozen
-        run: git diff --exit-code -- go.mod go.sum web/bun.lock web/package.json web/default/package.json web/classic/package.json electron/package.json electron/package-lock.json
+        run: git diff --exit-code -- native/nexus-core/Cargo.toml native/nexus-core/Cargo.lock go.mod go.sum web/bun.lock web/package.json web/default/package.json web/classic/package.json electron/package.json electron/package-lock.json
 
       - name: Upload artifacts (macOS)
         if: runner.os == 'macOS'

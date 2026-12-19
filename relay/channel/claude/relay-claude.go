@@ -1046,8 +1046,8 @@ func ClaudeHandler(c *gin.Context, resp *http.Response, info *relaycommon.RelayI
 		return nil, types.NewError(err, types.ErrorCodeBadResponseBody)
 	}
 	logger.LogDebug(c, "Claude response body received: bytes=%d", len(responseBody))
-	if matcher := relaycommon.NewOutputSensitiveMatcherForConfig(info.OutputSensitiveConfig); !info.ThinkingProcessStrip && matcher != nil {
-		cleaned, matched, _, scanErr := relaycommon.SanitizeOutputSensitiveJSONWithThinkingPolicy(responseBody, matcher, info.ThinkingProcessStrip)
+	if !info.ThinkingProcessStrip {
+		cleaned, matched, _, scanErr := relaycommon.SanitizeOutputSensitiveJSONForConfig(responseBody, info.OutputSensitiveConfig, false)
 		if scanErr != nil {
 			return nil, types.NewError(scanErr, types.ErrorCodeBadResponseBody)
 		}

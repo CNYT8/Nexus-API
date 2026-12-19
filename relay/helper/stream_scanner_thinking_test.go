@@ -170,7 +170,7 @@ func TestThinkingStripWriterChoicesAndSensitiveTail(t *testing.T) {
 	c, recorder, info := thinkingWriterTest(t, types.RelayFormatOpenAI)
 	info.OutputSensitiveConfig = setting.OutputSensitiveConfig{Enabled: true, Action: "error", MatchPercent: 100, Patterns: []string{"visible<thi"}}
 	writer := c.Writer.(*thinkingStreamWriter)
-	writer.matchers = make(map[string]*relaycommon.OutputSensitiveMatcher)
+	writer.matchers = relaycommon.NewOutputSensitiveStreams(info.OutputSensitiveConfig)
 	require.NoError(t, StringData(c, `{"choices":[{"index":0,"delta":{"content":"visible<thi"}}]}`))
 	info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonEOF, nil)
 	FinalizeThinkingStream(c)

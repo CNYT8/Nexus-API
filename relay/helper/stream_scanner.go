@@ -147,10 +147,11 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 
 	thinkingWriter := installThinkingStreamWriter(c, info)
 	var scanEndReason relaycommon.StreamEndReason
-	var outputSensitiveMatchers map[string]*relaycommon.OutputSensitiveMatcher
+	var outputSensitiveMatchers *relaycommon.OutputSensitiveStreams
 	outputSensitiveConfig := info.OutputSensitiveConfig
-	if thinkingWriter == nil && outputSensitiveConfig.Enabled && len(outputSensitiveConfig.Patterns) > 0 {
-		outputSensitiveMatchers = make(map[string]*relaycommon.OutputSensitiveMatcher)
+	if thinkingWriter == nil {
+		outputSensitiveMatchers = relaycommon.NewOutputSensitiveStreams(outputSensitiveConfig)
+		defer outputSensitiveMatchers.Close() // cleanup below joins scanner goroutines first
 	}
 
 	stop := func() {
@@ -341,12 +342,7 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 					if info.ThinkingProcessStrip && fragment.HiddenThinking {
 						continue
 					}
-					matcher := outputSensitiveMatchers[fragment.Path]
-					if matcher == nil {
-						matcher = relaycommon.NewOutputSensitiveMatcherForConfig(outputSensitiveConfig)
-						outputSensitiveMatchers[fragment.Path] = matcher
-					}
-					if hit, _ := matcher.Scan(fragment.Text); hit {
+					if outputSensitiveMatchers.Scan(fragment) {
 						matched = true
 						break
 					}

@@ -84,6 +84,7 @@ type searchStringSpan struct {
 // bypass by splitting a sensitive word across result/content fragments.
 func sanitizeSearchResponse(body []byte, info *relaycommon.RelayInfo) ([]byte, bool, error) {
 	matcher := relaycommon.NewOutputSensitiveMatcherForConfig(info.OutputSensitiveConfig)
+	defer matcher.Close()
 	if matcher == nil && !info.ThinkingProcessStrip {
 		return body, false, nil
 	}

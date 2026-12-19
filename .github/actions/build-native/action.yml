@@ -1,0 +1,34 @@
+name: Build native Rust engine
+description: Build the locked host archive for cgo with a matching C ABI.
+inputs:
+  test:
+    description: Run Rust unit tests as well.
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    # Rust's x86_64-pc-windows-gnu uses MSVCRT (MINGW64), not MSVC or UCRT64.
+    - if: runner.os == 'Windows'
+      id: msys2
+      uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
+      with:
+        msystem: MINGW64
+        install: mingw-w64-x86_64-gcc
+    - if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+      run: |
+        "$env:MSYS2_ROOT\mingw64\bin" >> $env:GITHUB_PATH
+        'CC=gcc' >> $env:GITHUB_ENV
+    - shell: bash
+      env:
+        RUN_RUST_TESTS: ${{ inputs.test }}
+      run: |
+        toolchain=$(bash bin/build-native.sh --print-toolchain)
+        rustup toolchain install "$toolchain" --profile minimal --no-self-update
+        if [[ $RUN_RUST_TESTS == true ]]; then
+          bash bin/build-native.sh --test
+        else
+          bash bin/build-native.sh
+        fi

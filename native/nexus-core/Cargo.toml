@@ -1,0 +1,22 @@
+[package]
+name = "nexus-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+publish = false
+description = "Rust implementations of Nexus-API token counting and streaming output-sensitive matching"
+
+[lib]
+name = "nexus_core"
+crate-type = ["staticlib"]
+
+[dependencies]
+tiktoken-rs = "=0.9.1"
+unicode-general-category = "=1.1.0"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "unwind"
+strip = "debuginfo"

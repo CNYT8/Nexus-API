@@ -1,7 +1,6 @@
 package service
 
 import (
-	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/dto"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/types"
@@ -117,16 +116,7 @@ func addTokensUpTo(current, additional, limit int) int {
 }
 
 func countChannelSystemPromptTokens(model, prompt string) int {
-	if prompt == "" {
-		return 0
-	}
-	if common.IsOpenAITextModel(model) && defaultTokenEncoder != nil {
-		encoder := getTokenEncoder(model)
-		if encoder != nil {
-			return getTokenNum(encoder, prompt)
-		}
-	}
-	return EstimateTokenByModel(model, prompt)
+	return CountTextToken(prompt, model)
 }
 
 func subtractTokens(value, amount int) int {

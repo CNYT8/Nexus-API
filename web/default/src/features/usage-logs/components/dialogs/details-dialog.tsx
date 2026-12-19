@@ -19,7 +19,6 @@ For commercial licensing, please contact support@quantumnous.com
 import {
   Copy,
   Check,
-  Route,
   Settings2,
   AlertTriangle,
   Headphones,
@@ -44,8 +43,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Label } from '@/components/ui/label'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { GroupBadge } from '@/components/group-badge'
 import { StatusBadge, type StatusBadgeProps } from '@/components/status-badge'
 import { DynamicPricingBreakdown } from '@/features/pricing/components/dynamic-pricing-breakdown'
@@ -82,15 +79,19 @@ function DetailRow(props: {
   value: React.ReactNode
   mono?: boolean
   muted?: boolean
+  fullWidth?: boolean
 }) {
   return (
-    <div className='grid min-w-0 grid-cols-[5.25rem_minmax(0,1fr)] gap-2 text-sm sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-3'>
-      <span className='text-muted-foreground min-w-0 text-xs'>
-        {props.label}
-      </span>
+    <div
+      className={cn(
+        'grid min-w-0 grid-cols-[5.25rem_minmax(0,1fr)] items-baseline gap-x-3 text-xs leading-relaxed wrap-anywhere sm:grid-cols-[7rem_minmax(0,1fr)]',
+        props.fullWidth && 'col-span-full'
+      )}
+    >
+      <span className='text-muted-foreground'>{props.label}</span>
       <span
         className={cn(
-          'max-w-full min-w-0 text-xs break-all sm:break-words',
+          'min-w-0 sm:text-sm',
           props.mono && 'font-mono',
           props.muted && 'text-muted-foreground'
         )}
@@ -105,23 +106,25 @@ function DetailSection(props: {
   icon?: React.ReactNode
   label: string
   variant?: 'default' | 'danger'
+  columns?: 1 | 2
   children: React.ReactNode
 }) {
   const isDanger = props.variant === 'danger'
   return (
-    <div className='min-w-0 space-y-1.5'>
-      <Label
+    <section className='min-w-0 space-y-1.5 has-[>div:empty]:hidden'>
+      <h3
         className={cn(
-          'flex items-center gap-1.5 text-xs font-semibold',
+          'flex items-center gap-1.5 text-sm font-semibold',
           isDanger && 'text-red-500'
         )}
       >
         {props.icon}
         {props.label}
-      </Label>
+      </h3>
       <div
         className={cn(
-          'min-w-0 space-y-1 overflow-hidden rounded-md border p-2.5 max-sm:p-2',
+          'grid min-w-0 grid-cols-1 items-start gap-x-6 gap-y-1.5 rounded-md border p-3',
+          props.columns === 2 && 'md:grid-cols-2',
           isDanger
             ? 'border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/20'
             : 'bg-muted/30'
@@ -129,7 +132,7 @@ function DetailSection(props: {
       >
         {props.children}
       </div>
-    </div>
+    </section>
   )
 }
 
@@ -331,7 +334,7 @@ function BillingBreakdown(props: {
   if (rows.length === 0) return null
 
   return (
-    <DetailSection label={t('Billing Details')}>
+    <DetailSection label={t('Billing Details')} columns={2}>
       {rows.map((row, idx) => (
         <DetailRow key={idx} label={row.label} value={row.value} mono />
       ))}
@@ -412,7 +415,7 @@ function TokenBreakdown(props: { log: UsageLog; other: LogOtherData }) {
   }
 
   return (
-    <DetailSection label={t('Token Breakdown')}>
+    <DetailSection label={t('Token Breakdown')} columns={2}>
       {rows.map((row, idx) => (
         <DetailRow key={idx} label={row.label} value={row.value} mono />
       ))}
@@ -531,13 +534,12 @@ export function DetailsDialog(props: DetailsDialogProps) {
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogContent
         className={cn(
-          'min-w-0 overflow-hidden',
-          'max-sm:max-h-[calc(100dvh-1.5rem)] max-sm:w-[calc(100vw-1.5rem)] max-sm:max-w-[calc(100vw-1.5rem)] max-sm:p-4',
-          isTieredBilling ? 'sm:max-w-4xl lg:max-w-5xl' : 'sm:max-w-lg'
+          'flex max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-none min-w-0 flex-col gap-0 overflow-hidden p-0 sm:max-h-[calc(100dvh-3rem)] sm:w-[calc(100%-3rem)]',
+          isTieredBilling ? 'sm:max-w-5xl' : 'sm:max-w-4xl'
         )}
       >
-        <DialogHeader className='max-sm:gap-1'>
-          <DialogTitle className='flex items-center gap-2 text-base'>
+        <DialogHeader className='shrink-0 border-b px-4 py-3 sm:px-5'>
+          <DialogTitle className='flex flex-wrap items-center gap-2 pr-7 text-base'>
             {t('Log Details')}
             <StatusBadge
               label={t(typeConfig.label)}
@@ -551,14 +553,15 @@ export function DetailsDialog(props: DetailsDialogProps) {
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className='max-h-[70vh] min-w-0 overflow-hidden pr-2 max-sm:max-h-[calc(100dvh-7rem)] sm:pr-4'>
-          <div className='w-full max-w-full min-w-0 space-y-2.5 overflow-hidden py-1 sm:space-y-3'>
+        <div className='min-h-0 min-w-0 overflow-y-auto overscroll-contain'>
+          <div className='space-y-4 p-4 sm:px-5'>
             {/* Overview section - key identifiers */}
-            <div className='min-w-0 space-y-1'>
+            <DetailSection label={t('Overview')} columns={2}>
               {props.log.request_id && (
                 <DetailRow
                   label={t('Request ID')}
                   value={props.log.request_id}
+                  fullWidth
                   mono
                 />
               )}
@@ -566,6 +569,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
                 <DetailRow
                   label={t('Upstream Request ID')}
                   value={props.log.upstream_request_id}
+                  fullWidth
                   mono
                 />
               )}
@@ -682,16 +686,102 @@ export function DetailsDialog(props: DetailsDialogProps) {
                   }
                 />
               )}
-            </div>
+
+              {/* Manage operator (type=3, admin only) */}
+              {manageOperator && (
+                <DetailRow
+                  label={
+                    <span className='flex items-center gap-1.5'>
+                      <UserCog
+                        className='text-muted-foreground size-3.5'
+                        aria-hidden='true'
+                      />
+                      {t('Operator Admin')}
+                    </span>
+                  }
+                  value={manageOperator}
+                  mono
+                />
+              )}
+
+              {/* Reasoning effort */}
+              {other?.reasoning_effort && (
+                <DetailRow
+                  label={t('Reasoning Effort')}
+                  value={
+                    <StatusBadge
+                      label={other.reasoning_effort}
+                      variant={
+                        other.reasoning_effort === 'high'
+                          ? 'orange'
+                          : other.reasoning_effort === 'medium'
+                            ? 'yellow'
+                            : 'green'
+                      }
+                      size='sm'
+                      copyable={false}
+                    />
+                  }
+                />
+              )}
+
+              {/* System prompt override */}
+              {other?.is_system_prompt_overwritten && (
+                <DetailRow
+                  label={t('System Prompt')}
+                  value={
+                    <StatusBadge
+                      label={t('Overwritten')}
+                      variant='orange'
+                      size='sm'
+                      copyable={false}
+                    />
+                  }
+                />
+              )}
+
+              {/* Admin billing mode indicator for non-consume */}
+              {props.isAdmin &&
+                !isConsume &&
+                props.log.type !== 6 &&
+                other?.admin_info && (
+                  <DetailRow
+                    label={t('Billing Source')}
+                    value={
+                      <span className='flex items-center gap-1'>
+                        {other.admin_info.local_count_tokens ? (
+                          <Monitor className='size-3 text-blue-500' />
+                        ) : (
+                          <Cloud className='size-3 text-emerald-500' />
+                        )}
+                        <span className='text-xs'>
+                          {other.admin_info.local_count_tokens
+                            ? t('Local Billing')
+                            : t('Upstream Response')}
+                        </span>
+                      </span>
+                    }
+                  />
+                )}
+            </DetailSection>
 
             {/* Request conversion (admin only, not for refund) */}
             {showConversion && (
               <DetailSection label={t('Request Conversion')}>
-                <div className='relative min-w-0'>
+                {other?.request_path && (
+                  <DetailRow
+                    label={t('Path')}
+                    value={other.request_path}
+                    mono
+                  />
+                )}
+                <div className='flex min-w-0 items-start gap-2'>
+                  <div className='min-w-0 flex-1'>
+                    <DetailRow label={t('Format')} value={conversionLabel} />
+                  </div>
                   <Button
                     variant='ghost'
-                    size='sm'
-                    className='absolute top-0 right-0 h-5 w-5 p-0'
+                    size='icon-sm'
                     onClick={() => copyToClipboard(conversionLabel)}
                     title={t('Copy to clipboard')}
                     aria-label={t('Copy to clipboard')}
@@ -702,24 +792,6 @@ export function DetailsDialog(props: DetailsDialogProps) {
                       <Copy className='size-3' />
                     )}
                   </Button>
-                  <div className='min-w-0 space-y-1 pr-6'>
-                    {other?.request_path && (
-                      <DetailRow
-                        label={t('Path')}
-                        value={other.request_path}
-                        mono
-                      />
-                    )}
-                    <div className='flex min-w-0 items-center gap-1.5 text-xs'>
-                      <Route
-                        className='text-muted-foreground size-3'
-                        aria-hidden='true'
-                      />
-                      <span className='min-w-0 break-all sm:break-words'>
-                        {conversionLabel}
-                      </span>
-                    </div>
-                  </div>
                 </div>
               </DetailSection>
             )}
@@ -734,7 +806,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
                   label={t('Reject Reason')}
                   variant='danger'
                 >
-                  <p className='text-xs break-words'>
+                  <p className='text-xs leading-relaxed wrap-anywhere sm:text-sm'>
                     {other?.admin_info?.reject_reason ?? other?.reject_reason}
                   </p>
                 </DetailSection>
@@ -785,6 +857,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
               <DetailSection
                 icon={<ShieldCheck className='size-3.5' aria-hidden='true' />}
                 label={t('Top-up Audit Info')}
+                columns={2}
               >
                 {topupAuditFields.map((field, idx) => (
                   <DetailRow
@@ -795,7 +868,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
                   />
                 ))}
                 {showLegacyTopupWarning && (
-                  <div className='flex items-start gap-1.5 text-xs text-amber-600 dark:text-amber-400'>
+                  <div className='col-span-full flex items-start gap-1.5 text-xs text-amber-600 dark:text-amber-400'>
                     <Info
                       className='mt-0.5 size-3.5 shrink-0'
                       aria-hidden='true'
@@ -810,28 +883,12 @@ export function DetailsDialog(props: DetailsDialogProps) {
               </DetailSection>
             )}
 
-            {/* Manage operator (type=3, admin only) */}
-            {manageOperator && (
-              <DetailRow
-                label={
-                  <span className='flex items-center gap-1.5'>
-                    <UserCog
-                      className='text-muted-foreground size-3.5'
-                      aria-hidden='true'
-                    />
-                    {t('Operator Admin')}
-                  </span>
-                }
-                value={manageOperator}
-                mono
-              />
-            )}
-
             {/* Audio/WebSocket token breakdown */}
             {hasAudioTokens && other && (
               <DetailSection
                 icon={<Headphones className='size-3.5' aria-hidden='true' />}
                 label={t('Audio Tokens')}
+                columns={2}
               >
                 {other.audio_input != null && other.audio_input > 0 && (
                   <DetailRow
@@ -862,42 +919,6 @@ export function DetailsDialog(props: DetailsDialogProps) {
                   />
                 )}
               </DetailSection>
-            )}
-
-            {/* Reasoning effort */}
-            {other?.reasoning_effort && (
-              <DetailRow
-                label={t('Reasoning Effort')}
-                value={
-                  <StatusBadge
-                    label={other.reasoning_effort}
-                    variant={
-                      other.reasoning_effort === 'high'
-                        ? 'orange'
-                        : other.reasoning_effort === 'medium'
-                          ? 'yellow'
-                          : 'green'
-                    }
-                    size='sm'
-                    copyable={false}
-                  />
-                }
-              />
-            )}
-
-            {/* System prompt override */}
-            {other?.is_system_prompt_overwritten && (
-              <DetailRow
-                label={t('System Prompt')}
-                value={
-                  <StatusBadge
-                    label={t('Overwritten')}
-                    variant='orange'
-                    size='sm'
-                    copyable={false}
-                  />
-                }
-              />
             )}
 
             {isModelMapped && (
@@ -939,30 +960,6 @@ export function DetailsDialog(props: DetailsDialogProps) {
                 />
               </div>
             )}
-
-            {/* Admin billing mode indicator for non-consume */}
-            {props.isAdmin &&
-              !isConsume &&
-              props.log.type !== 6 &&
-              other?.admin_info && (
-                <DetailRow
-                  label={t('Billing Source')}
-                  value={
-                    <span className='flex items-center gap-1'>
-                      {other.admin_info.local_count_tokens ? (
-                        <Monitor className='size-3 text-blue-500' />
-                      ) : (
-                        <Cloud className='size-3 text-emerald-500' />
-                      )}
-                      <span className='text-xs'>
-                        {other.admin_info.local_count_tokens
-                          ? t('Local Billing')
-                          : t('Upstream Response')}
-                      </span>
-                    </span>
-                  }
-                />
-              )}
 
             {/* Stream status details (admin only) */}
             {props.isAdmin &&
@@ -1009,7 +1006,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
 
             {/* Subscription billing details */}
             {isSubscription && other && (
-              <DetailSection label={t('Subscription Billing')}>
+              <DetailSection label={t('Subscription Billing')} columns={2}>
                 {other.subscription_plan_id && (
                   <DetailRow
                     label={t('Plan')}
@@ -1086,13 +1083,14 @@ export function DetailsDialog(props: DetailsDialogProps) {
 
             {/* Content */}
             {details && (
-              <div className='space-y-1.5'>
-                <Label className='text-xs font-semibold'>{t('Content')}</Label>
-                <div className='bg-muted/30 relative min-w-0 overflow-hidden rounded-md border p-2.5'>
+              <DetailSection label={t('Content')}>
+                <div className='flex min-w-0 items-start gap-2'>
+                  <p className='min-w-0 flex-1 text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap sm:text-sm'>
+                    {details}
+                  </p>
                   <Button
                     variant='ghost'
-                    size='sm'
-                    className='absolute top-1.5 right-1.5 h-5 w-5 p-0'
+                    size='icon-sm'
                     onClick={() => copyToClipboard(details)}
                     title={t('Copy to clipboard')}
                     aria-label={t('Copy to clipboard')}
@@ -1103,14 +1101,11 @@ export function DetailsDialog(props: DetailsDialogProps) {
                       <Copy className='size-3' />
                     )}
                   </Button>
-                  <p className='min-w-0 pr-6 text-xs leading-relaxed break-all whitespace-pre-wrap sm:break-words'>
-                    {details}
-                  </p>
                 </div>
-              </div>
+              </DetailSection>
             )}
           </div>
-        </ScrollArea>
+        </div>
       </DialogContent>
     </Dialog>
   )

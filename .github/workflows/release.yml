@@ -57,6 +57,8 @@ jobs:
         include:
           - os: linux
             runner: ubuntu-latest
+          - os: linux-arm64
+            runner: ubuntu-24.04-arm
           - os: macos
             runner: macos-latest
           - os: windows
@@ -74,6 +76,7 @@ jobs:
       GOMAXPROCS: '2'
       GOFLAGS: '-p=2 -mod=readonly'
       GOTOOLCHAIN: local
+      CGO_ENABLED: '1'
       NODE_OPTIONS: '--max-old-space-size=4096'
       CI: ''
     steps:
@@ -116,20 +119,19 @@ jobs:
           bun run build
           test -s dist/index.html
 
+      - name: Build native Rust engine for cgo
+        uses: ./.github/actions/build-native
+
       - name: Prepare artifact directory
         run: mkdir -p release-assets
 
       - name: Build Linux Backend (amd64)
         if: matrix.os == 'linux'
-        run: |
-          GOOS=linux GOARCH=amd64 go build -ldflags "-s -w -X 'github.com/QuantumNous/new-api/common.Version=$VERSION' -extldflags '-static'" -o "release-assets/new-api-$VERSION"
+        run: go build -ldflags "-s -w -X 'github.com/QuantumNous/new-api/common.Version=$VERSION' -linkmode external -extldflags=-static" -o "release-assets/new-api-$VERSION"
 
       - name: Build Linux Backend (arm64)
-        if: matrix.os == 'linux'
-        run: |
-          sudo apt-get update
-          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y gcc-aarch64-linux-gnu
-          CC=aarch64-linux-gnu-gcc CGO_ENABLED=1 GOOS=linux GOARCH=arm64 go build -ldflags "-s -w -X 'github.com/QuantumNous/new-api/common.Version=$VERSION' -extldflags '-static'" -o "release-assets/new-api-arm64-$VERSION"
+        if: matrix.os == 'linux-arm64'
+        run: go build -ldflags "-s -w -X 'github.com/QuantumNous/new-api/common.Version=$VERSION' -linkmode external -extldflags=-static" -o "release-assets/new-api-arm64-$VERSION"
 
       - name: Build macOS Backend
         if: matrix.os == 'macos'
@@ -139,7 +141,7 @@ jobs:
       - name: Build Windows Backend
         if: matrix.os == 'windows'
         run: |
-          go build -ldflags "-s -w -X 'github.com/QuantumNous/new-api/common.Version=$VERSION'" -o "release-assets/new-api-$VERSION.exe"
+          go build -ldflags "-s -w -X 'github.com/QuantumNous/new-api/common.Version=$VERSION' -linkmode external -extldflags=-static" -o "release-assets/new-api-$VERSION.exe"
 
       - name: Generate checksums
         working-directory: release-assets
@@ -148,14 +150,23 @@ jobs:
         run: |
           set -euo pipefail
           case "$TARGET_OS" in
-            linux) sha256sum "new-api-$VERSION" "new-api-arm64-$VERSION" > checksums-linux.txt ;;
-            macos) shasum -a 256 "new-api-macos-$VERSION" > checksums-macos.txt ;;
-            windows) sha256sum "new-api-$VERSION.exe" > checksums-windows.txt ;;
+            linux) file="new-api-$VERSION" ;;
+            linux-arm64) file="new-api-arm64-$VERSION" ;;
+            macos) file="new-api-macos-$VERSION" ;;
+            windows) file="new-api-$VERSION.exe" ;;
             *) exit 1 ;;
           esac
+          # Load the actual native binary on its host; --version exits before server setup.
+          version=$(env -u VERSION "./$file" --version | tr -d '\r')
+          [[ $version == "$VERSION" ]]
+          if [[ $TARGET_OS == macos ]]; then
+            shasum -a 256 "$file" > "checksums-$TARGET_OS.txt"
+          else
+            sha256sum "$file" > "checksums-$TARGET_OS.txt"
+          fi
 
       - name: Ensure dependency manifests stayed frozen
-        run: git diff --exit-code -- go.mod go.sum web/package.json web/bun.lock web/default/package.json web/classic/package.json
+        run: git diff --exit-code -- native/nexus-core/Cargo.toml native/nexus-core/Cargo.lock go.mod go.sum web/package.json web/bun.lock web/default/package.json web/classic/package.json
 
       - name: Upload binaries and checksums
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -183,13 +194,14 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Verify checksums for all three platforms
+      - name: Verify all four binaries and preserve the combined Linux checksum file
         working-directory: release-assets
         run: |
           set -euo pipefail
-          for platform in linux macos windows; do
+          for platform in linux linux-arm64 macos windows; do
             sha256sum --check "checksums-$platform.txt"
           done
+          cat checksums-linux-arm64.txt >> checksums-linux.txt
 
       - name: Release
         uses: softprops/action-gh-release@153bb8e04406b158c6c84fc1615b65b24149a1fe # v2
@@ -198,6 +210,8 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             release-assets/new-api-*
-            release-assets/checksums-*.txt
+            release-assets/checksums-linux.txt
+            release-assets/checksums-macos.txt
+            release-assets/checksums-windows.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

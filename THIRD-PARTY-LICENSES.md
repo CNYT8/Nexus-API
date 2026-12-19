@@ -3,7 +3,7 @@
 This file summarizes direct third-party dependencies used by distributed builds of this project.
 It is an engineering compliance artifact and should be kept with Docker images, standalone binaries, frontend bundles, and Electron installers.
 
-Scope: direct dependencies from `go.mod`, `web/default/package.json`, `web/classic/package.json`, and `electron/package.json`, plus bundled font assets.
+Scope: direct dependencies from `go.mod`, `native/nexus-core/Cargo.toml`, `web/default/package.json`, `web/classic/package.json`, and `electron/package.json`, plus bundled font assets.
 Transitive dependencies should be audited before a final external release.
 
 ## Dependency Inventory
@@ -51,7 +51,8 @@ Transitive dependencies should be audited before a final external release.
 | backend     | production  | Go        | `github.com/thanhpk/randstr`                          | `v1.0.6`                             | MIT                                                |
 | backend     | production  | Go        | `github.com/tidwall/gjson`                            | `v1.18.0`                            | MIT                                                |
 | backend     | production  | Go        | `github.com/tidwall/sjson`                            | `v1.2.5`                             | MIT                                                |
-| backend     | production  | Go        | `github.com/tiktoken-go/tokenizer`                    | `v0.6.2`                             | MIT                                                |
+| backend     | production  | Rust      | [tiktoken-rs](https://crates.io/crates/tiktoken-rs/0.9.1) | `0.9.1`                          | MIT                                                |
+| backend     | production  | Rust      | [unicode-general-category](https://crates.io/crates/unicode-general-category/1.1.0) | `1.1.0` | Apache-2.0                                         |
 | backend     | production  | Go        | `github.com/waffo-com/waffo-go`                       | `v1.3.1`                             | MIT                                                |
 | backend     | production  | Go        | `github.com/yapingcat/gomedia`                        | `v0.0.0-20240906162731-17feea57090c` | MIT                                                |
 | backend     | production  | Go        | `golang.org/x/crypto`                                 | `v0.45.0`                            | BSD-3-Clause                                       |

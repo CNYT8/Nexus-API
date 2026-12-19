@@ -18,6 +18,8 @@ new-api
 /__debug_bin*
 .DS_Store
 tiktoken_cache
+native/nexus-core/target/
+/native/nexuscore/archive_id.h
 .eslintcache
 .gocache
 .gomodcache/

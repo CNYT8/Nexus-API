@@ -19,13 +19,14 @@ For commercial licensing, please contact support@quantumnous.com
 
 import React, { useCallback, useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Card, Empty, Skeleton, Typography } from '@douyinfe/semi-ui';
+import { Card, Empty, Skeleton, Tooltip, Typography } from '@douyinfe/semi-ui';
 import { IconChevronDown, IconChevronRight } from '@douyinfe/semi-icons';
 import {
   IllustrationNoResult,
   IllustrationNoResultDark,
 } from '@douyinfe/semi-illustrations';
 import { API, showError } from '../../helpers';
+import { getModelGroupIcon } from '../../components/common/ModelGroupIcon';
 import CardPro from '../../components/common/ui/CardPro';
 import './index.css';
 
@@ -78,8 +79,7 @@ const getBarStatus = (bucket) =>
 const formatTimeRange = (start, end) =>
   `${formatBucketTime(start)} – ${formatBucketTime(end)}`;
 
-const AvailabilityStrip = ({ buckets, windowEnd, name, height, t }) => {
-  const radioName = useId();
+const AvailabilityStrip = ({ buckets, windowEnd, name, height = 20, t }) => {
   const [selectedStart, setSelectedStart] = useState(null);
   const slots = (buckets || []).map((bucket, index) => {
     const status = getBarStatus(bucket);
@@ -88,11 +88,16 @@ const AvailabilityStrip = ({ buckets, windowEnd, name, height, t }) => {
       bucket.start,
       isInProgress ? windowEnd : bucket.end,
     );
+    const statusText = `${t(STATUS_BAR_TEXT[status])}${
+      isInProgress ? ` · ${t('进行中')}` : ''
+    }`;
     return {
       start: bucket.start,
       color: STATUS_BAR_COLOR[status],
       striped: isInProgress && bucket.has_data,
-      label: `${range} · ${t(STATUS_BAR_TEXT[status])}${isInProgress ? ` · ${t('进行中')}` : ''}`,
+      range,
+      statusText,
+      label: `${range} · ${statusText}`,
     };
   });
   const selected = slots.find((slot) => slot.start === selectedStart);
@@ -103,40 +108,56 @@ const AvailabilityStrip = ({ buckets, windowEnd, name, height, t }) => {
       <div className='model-monitor__strip-scroll'>
         <div
           className='model-monitor__slots'
-          role='radiogroup'
+          role='group'
           aria-label={`${name} · ${t('时间范围')}`}
         >
-          {slots.map((slot) => (
-            <label
-              key={slot.start}
-              className='model-monitor__slot'
-              title={slot.label}
-            >
-              <input
-                type='radio'
-                name={radioName}
-                aria-label={slot.label}
-                checked={slot.start === selectedStart}
-                onFocus={() => setSelectedStart(slot.start)}
-                onChange={() => setSelectedStart(slot.start)}
-              />
-              <span
-                aria-hidden='true'
-                className='model-monitor__bar'
-                style={{
-                  height,
-                  backgroundColor: slot.color,
-                  backgroundImage: slot.striped
-                    ? 'repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.25) 0 3px, transparent 3px 6px)'
-                    : undefined,
-                }}
-              />
-            </label>
-          ))}
+          {slots.map((slot) => {
+            const isSelected = slot.start === selectedStart;
+            return (
+              <Tooltip
+                key={slot.start}
+                showArrow
+                content={
+                  <div className='text-center tabular-nums'>
+                    <div>{slot.range}</div>
+                    <div>{slot.statusText}</div>
+                  </div>
+                }
+              >
+                <button
+                  type='button'
+                  className='model-monitor__slot'
+                  aria-label={slot.label}
+                  aria-pressed={isSelected}
+                  onClick={() =>
+                    setSelectedStart((prev) =>
+                      prev === slot.start ? null : slot.start,
+                    )
+                  }
+                >
+                  <span
+                    aria-hidden='true'
+                    className={
+                      isSelected
+                        ? 'model-monitor__bar model-monitor__bar--selected'
+                        : 'model-monitor__bar'
+                    }
+                    style={{
+                      height,
+                      backgroundColor: slot.color,
+                      backgroundImage: slot.striped
+                        ? 'repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.25) 0 3px, transparent 3px 6px)'
+                        : undefined,
+                    }}
+                  />
+                </button>
+              </Tooltip>
+            );
+          })}
         </div>
       </div>
       {selected && (
-        <p className='m-0 text-right text-xs tabular-nums text-semi-color-text-1'>
+        <p className='m-0 mt-1 text-right text-xs tabular-nums text-semi-color-text-1'>
           {selected.label}
         </p>
       )}
@@ -144,27 +165,37 @@ const AvailabilityStrip = ({ buckets, windowEnd, name, height, t }) => {
   );
 };
 
-const ModelRow = ({ model, windowEnd, t }) => (
-  <div className='flex min-w-0 flex-col gap-1 rounded-md border border-semi-color-border px-2 py-2'>
-    <span className='font-mono text-[13px]'>{model.model_name}</span>
-    <AvailabilityStrip
-      name={model.model_name}
-      buckets={model.buckets}
-      windowEnd={windowEnd}
-      height={15}
-      t={t}
-    />
-  </div>
-);
+const ModelRow = ({ model, windowEnd, t }) => {
+  const modelIcon = getModelGroupIcon(model.model_name, 14);
+  return (
+    <div className='model-monitor__model-card'>
+      <div className='flex min-w-0 items-center gap-1.5'>
+        {modelIcon && <span className='flex shrink-0'>{modelIcon}</span>}
+        <span className='font-mono text-[13px] leading-snug'>
+          {model.model_name}
+        </span>
+      </div>
+      <AvailabilityStrip
+        name={model.model_name}
+        buckets={model.buckets}
+        windowEnd={windowEnd}
+        height={15}
+        t={t}
+      />
+    </div>
+  );
+};
 
 const GroupBlock = ({ group, windowEnd, open, onToggle, t }) => {
   const modelsId = useId();
+  const groupIcon = getModelGroupIcon(group.group, 15);
+  const models = group.models || [];
   return (
     <div className='min-w-0 border-b border-semi-color-border last:border-b-0'>
       <div className='model-monitor__group-heading'>
         <button
           type='button'
-          className='model-monitor__toggle flex min-w-0 items-center gap-2 bg-transparent text-left'
+          className='model-monitor__toggle'
           aria-expanded={open}
           aria-controls={modelsId}
           onClick={onToggle}
@@ -179,22 +210,26 @@ const GroupBlock = ({ group, windowEnd, open, onToggle, t }) => {
               <IconChevronRight size='small' />
             )}
           </span>
+          {groupIcon && <span className='flex shrink-0'>{groupIcon}</span>}
           <Text strong className='min-w-0'>
             {group.group}
           </Text>
+          {models.length > 0 && (
+            <span className='model-monitor__count'>{models.length}</span>
+          )}
         </button>
         <AvailabilityStrip
           name={group.group}
           buckets={group.buckets}
           windowEnd={windowEnd}
-          height={18}
+          height={20}
           t={t}
         />
       </div>
       <div id={modelsId} hidden={!open}>
         {open && (
           <div className='model-monitor__models'>
-            {(group.models || []).map((model) => (
+            {models.map((model) => (
               <ModelRow
                 key={model.model_name}
                 model={model}

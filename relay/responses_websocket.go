@@ -383,7 +383,8 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 }
 
 func (s *responsesWSSession) consume(c *gin.Context, state *responsesWSCallState, create responsesWSCreateRequest, info *relaycommon.RelayInfo, usage *responsesWSUsage, finalizer *responsesWSFinalizer) *types.NewAPIError {
-	output := responsesWSOutput{info: info, context: c}
+	output := newResponsesWSOutput(c, info)
+	defer output.matchers.Close()
 	timeout := time.Duration(constant.StreamingTimeout) * time.Second
 	if timeout <= 0 {
 		timeout = 300 * time.Second

@@ -48,8 +48,7 @@ func ShouldCopyUpstreamHeader(c *gin.Context, k string, v []string) bool {
 // 未开启思考剥离时保持原有出口行为，敏感词检查仍由原调用路径负责。
 func WriteRelayJSON(c *gin.Context, src *http.Response, data []byte, info *relaycommon.RelayInfo) *types.NewAPIError {
 	if info != nil && info.ThinkingProcessStrip {
-		matcher := relaycommon.NewOutputSensitiveMatcherForConfig(info.OutputSensitiveConfig)
-		cleaned, matched, _, err := relaycommon.SanitizeOutputSensitiveJSONWithThinkingPolicy(data, matcher, true)
+		cleaned, matched, _, err := relaycommon.SanitizeOutputSensitiveJSONForConfig(data, info.OutputSensitiveConfig, true)
 		if err != nil {
 			return types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
 		}

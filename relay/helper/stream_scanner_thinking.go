@@ -23,7 +23,7 @@ type thinkingStreamWriter struct {
 	info     *relaycommon.RelayInfo
 	filter   relaycommon.ThinkingResponseFilter
 	pending  []byte
-	matchers map[string]*relaycommon.OutputSensitiveMatcher
+	matchers *relaycommon.OutputSensitiveStreams
 	err      error
 }
 
@@ -125,12 +125,7 @@ func (w *thinkingStreamWriter) scan(data []byte) error {
 		return nil
 	}
 	for _, fragment := range relaycommon.VisibleOutputSensitiveTextFragments(string(data)) {
-		matcher := w.matchers[fragment.Path]
-		if matcher == nil {
-			matcher = relaycommon.NewOutputSensitiveMatcherForConfig(w.info.OutputSensitiveConfig)
-			w.matchers[fragment.Path] = matcher
-		}
-		if hit, _ := matcher.Scan(fragment.Text); hit {
+		if w.matchers.Scan(fragment) {
 			common.SetContextKey(w.context, constant.ContextKeyAdminRejectReason, "output_sensitive")
 			w.info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonOutputSensitive, relaycommon.OutputSensitiveError())
 			if w.info.OutputSensitiveConfig.Action == "error" {
@@ -189,6 +184,7 @@ func FinalizeThinkingStream(c *gin.Context) {
 	if !ok {
 		return
 	}
+	defer writer.matchers.Close()
 	if err := writer.finish(); err != nil && !outputSensitiveStreamBlocked(c) {
 		writer.info.StreamStatus.RecordError(err.Error())
 	}
@@ -209,9 +205,7 @@ func installThinkingStreamWriter(c *gin.Context, info *relaycommon.RelayInfo) *t
 		return nil
 	}
 	writer := &thinkingStreamWriter{ResponseWriter: c.Writer, context: c, info: info}
-	if relaycommon.NewOutputSensitiveMatcherForConfig(info.OutputSensitiveConfig) != nil {
-		writer.matchers = make(map[string]*relaycommon.OutputSensitiveMatcher)
-	}
+	writer.matchers = relaycommon.NewOutputSensitiveStreams(info.OutputSensitiveConfig)
 	c.Writer = writer
 	return writer
 }

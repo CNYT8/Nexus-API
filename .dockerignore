@@ -12,4 +12,6 @@ docs
 /web/default/dist
 /web/classic/node_modules
 /web/classic/dist
+/native/nexus-core/target
+/native/nexuscore/archive_id.h
 !THIRD-PARTY-LICENSES.md

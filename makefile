@@ -10,25 +10,40 @@ DEV_POSTGRES_DB = new-api
 DEV_POSTGRES_USER = root
 DEV_SQLITE_PATH ?= one-api.db
 
-.PHONY: all build-frontend build-frontend-classic build-all-frontends start-backend dev dev-api dev-api-rebuild dev-web dev-web-classic reset-setup
+.PHONY: all frontend-deps build-frontend build-frontend-classic build-all-frontends build-native build-backend test start-backend dev dev-api dev-api-rebuild dev-web dev-web-classic reset-setup
 
-all: build-all-frontends start-backend
+all: start-backend
 
-build-frontend:
+frontend-deps:
+	@cd ./web && bun install --frozen-lockfile
+
+build-frontend: frontend-deps
 	@echo "Building default frontend..."
-	@cd ./web && bun install --frozen-lockfile
-	@cd $(FRONTEND_DIR) && DISABLE_ESLINT_PLUGIN='true' VITE_REACT_APP_VERSION=$(cat ../../VERSION) bun run build
+	@cd $(FRONTEND_DIR) && DISABLE_ESLINT_PLUGIN='true' VITE_REACT_APP_VERSION=$$(cat ../../VERSION) bun run build
 
-build-frontend-classic:
+build-frontend-classic: frontend-deps
 	@echo "Building classic frontend..."
-	@cd ./web && bun install --frozen-lockfile
-	@cd $(FRONTEND_CLASSIC_DIR) && VITE_REACT_APP_VERSION=$(cat ../../VERSION) bun run build
+	@cd $(FRONTEND_CLASSIC_DIR) && VITE_REACT_APP_VERSION=$$(cat ../../VERSION) bun run build
 
 build-all-frontends: build-frontend build-frontend-classic
 
-start-backend:
+build-native:
+	@bash bin/build-native.sh
+
+ifeq ($(OS),Windows_NT)
+# Do not require MinGW toolchain DLLs when the resulting binary is moved/packaged.
+build-backend: GO_LINK_FLAGS = -ldflags='-linkmode external -extldflags=-static'
+endif
+build-backend: build-native build-all-frontends
+	@cd $(BACKEND_DIR) && CGO_ENABLED=1 go build $(GO_LINK_FLAGS) -o "new-api$$(go env GOEXE | tr -d '\r')" .
+
+test: build-all-frontends
+	@bash bin/build-native.sh --test
+	@cd $(BACKEND_DIR) && CGO_ENABLED=1 go test ./...
+
+start-backend: build-native build-all-frontends
 	@echo "Starting backend dev server..."
-	@cd $(BACKEND_DIR) && go run main.go &
+	@cd $(BACKEND_DIR) && CGO_ENABLED=1 go run . &
 
 dev-api:
 	@echo "Starting backend services (docker)..."
